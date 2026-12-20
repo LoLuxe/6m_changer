@@ -7,7 +7,7 @@
 namespace mv {
 
 static constexpr const char* kAppName = "6m changer";
-static constexpr const char* kAppVersion = "1.0.0";
+static constexpr const char* kAppVersion = "1.1.0";
 static constexpr const char* kGithubRepo = "LoLuxe/6m_changer";
 
 enum class ComputeBackend {
@@ -42,23 +42,23 @@ struct VoiceSettings {
     // AI core
     float pitch_semitones = 12.0f;   // -12 .. +24
     float formant_shift = 0.0f;      // -3.0 .. +3.0 semitones (0.0 preserves natural RVC female formants)
-    float index_rate = 0.48f;        // 0.0 .. 1.0 (0.45-0.55 sweet spot for natural Russian speech)
-    float protect = 0.35f;           // 0.0 .. 0.5 (protects breath & unvoiced consonants)
-    float rms_mix_rate = 0.25f;      // 0.0 .. 1.0 (official RVC volume envelope blending)
+    float index_rate = 0.42f;        // 0.0 .. 1.0 (0.38-0.48 sweet spot for natural Russian diction)
+    float protect = 0.38f;           // 0.0 .. 0.5 (protects breath & unvoiced consonants)
+    float rms_mix_rate = 0.75f;      // 0.0 .. 1.0 (preserves natural consonant loudness without crushing)
     int f0_filter_radius = 3;        // 0 .. 7 (voiced median filter kills micro-cracks & pitch glitches)
     bool warm_mic_filter = true;     // gentle 14.5 kHz studio mic LPF removes synthetic HiFi-GAN fizz
     PitchMethod pitch_method = PitchMethod::FCPE;
 
-    // Streaming latency vs quality
-    int chunk_ms = 240;              // 160 .. 480
-    int context_ms = 320;            // 320 .. 1200
+    // Streaming latency vs quality (aligned to 20 ms ContentVec stride)
+    int chunk_ms = 240;              // 160 .. 480 (step 20)
+    int context_ms = 640;            // 320 .. 1600 (step 20)
     int crossfade_ms = 40;           // 20 .. 60
 
     // Input preprocessing (GTCRN neural denoiser + Noise Gate)
     bool gtcrn_enabled = true;
     float gtcrn_strength = 0.85f;    // 0.0 .. 1.0
     float input_gain_db = 0.0f;      // -18 .. +18
-    float noise_gate_db = -50.0f;    // -70 .. -10
+    float noise_gate_db = -55.0f;    // -70 .. -10
     bool noise_suppress = true;
 
     // Output postprocessing

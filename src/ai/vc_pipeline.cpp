@@ -37,6 +37,7 @@ void VcPipeline::reset_stream() {
         std::lock_guard<std::mutex> lock(mutex_);
         sola_prev_tail_.clear();
         sola_initialized_ = false;
+        sola_acc_offset_ = 0;
         vad_hold_chunks_ = 0;
         was_silent_ = true;
     }
@@ -119,6 +120,7 @@ bool VcPipeline::load_voice(const VoiceProfile& profile, ComputeBackend backend,
     backend_desc_ = used_desc;
     sola_prev_tail_.clear();
     sola_initialized_ = false;
+    sola_acc_offset_ = 0;
     vad_hold_chunks_ = 0;
     was_silent_ = true;
     ready_.store(contentvec_.is_loaded() && (fcpe_.is_loaded() || rmvpe_.is_loaded()) && voice_.is_loaded());
@@ -272,7 +274,7 @@ void VcPipeline::apply_rms_envelope(
             gain_frames[f] = 1.0f;
         } else {
             float ratio = (rms_in + 1e-4f) / std::max(rms_out, 1e-3f);
-            gain_frames[f] = std::clamp(std::pow(ratio, exponent), 0.08f, 2.8f);
+            gain_frames[f] = std::clamp(std::pow(ratio, exponent), 0.35f, 2.0f);
         }
     }
 
@@ -311,11 +313,28 @@ bool VcPipeline::run_rvc_block(
         return std::chrono::duration<float, std::milli>(b - a).count();
     };
 
-    // 1. Extract ContentVec 50 Hz features [T_50, 768]
+    // 1. Extract ContentVec 50 Hz features [T_50, 768] with 10 ms (160-sample) reflect padding
+    // so frame boundaries align 1:1 with FCPE (100 Hz) with zero 12.5 ms offset.
     auto t0 = std::chrono::steady_clock::now();
     std::vector<float> feat_raw;
     int t50 = 0;
-    if (!contentvec_.encode(audio_16k, num_16k, feat_raw, t50, err_out) || t50 <= 0) {
+    const size_t pad_cv = (num_16k >= 161) ? 160 : (num_16k > 1 ? num_16k - 1 : 0);
+    std::vector<float> cv_in;
+    const float* cv_ptr = audio_16k;
+    size_t cv_len = num_16k;
+    if (pad_cv > 0) {
+        cv_in.resize(num_16k + 2 * pad_cv);
+        for (size_t i = 0; i < pad_cv; ++i) {
+            cv_in[i] = audio_16k[pad_cv - i];
+        }
+        std::memcpy(cv_in.data() + pad_cv, audio_16k, num_16k * sizeof(float));
+        for (size_t i = 0; i < pad_cv; ++i) {
+            cv_in[pad_cv + num_16k + i] = audio_16k[num_16k - 2 - i];
+        }
+        cv_ptr = cv_in.data();
+        cv_len = cv_in.size();
+    }
+    if (!contentvec_.encode(cv_ptr, cv_len, feat_raw, t50, err_out) || t50 <= 0) {
         return false;
     }
     auto t1 = std::chrono::steady_clock::now();
@@ -474,43 +493,65 @@ void VcPipeline::apply_sola_crossfade(
     size_t fade_len,
     float* out_chunk_48k
 ) {
-    const size_t search_len = 384; // 8 ms search @ 48 kHz
-    const size_t req_tail = fade_len + search_len;
+    const size_t search_len = 576; // 12 ms @ 48 kHz; symmetric search +/-6 ms
+    const int half_search = static_cast<int>(search_len / 2);
 
-    if (!sola_initialized_ || sola_prev_tail_.size() < fade_len || new_len < chunk_len + fade_len) {
+    if (new_len < chunk_len + fade_len + 2 * search_len) {
         size_t start = (new_len > chunk_len) ? (new_len - chunk_len) : 0;
         size_t copy_n = std::min(chunk_len, new_len - start);
         std::memset(out_chunk_48k, 0, chunk_len * sizeof(float));
         std::memcpy(out_chunk_48k + (chunk_len - copy_n), new_tail_48k + start, copy_n * sizeof(float));
-        size_t tail_keep = std::min(new_len, req_tail);
-        sola_prev_tail_.assign(new_tail_48k + (new_len - tail_keep), new_tail_48k + new_len);
+        sola_prev_tail_.clear();
+        sola_initialized_ = false;
+        sola_acc_offset_ = 0;
+        return;
+    }
+
+    // Reserve a search_len (12 ms) cushion at the right edge so SOLA can search symmetrically
+    // around nominal_start + sola_acc_offset_ and save the UNPLAYED fade_len tail.
+    const size_t nominal_start = new_len - search_len - chunk_len - fade_len;
+
+    if (!sola_initialized_ || sola_prev_tail_.size() != fade_len) {
+        std::memcpy(out_chunk_48k, new_tail_48k + nominal_start, chunk_len * sizeof(float));
+        sola_prev_tail_.assign(
+            new_tail_48k + nominal_start + chunk_len,
+            new_tail_48k + nominal_start + chunk_len + fade_len
+        );
+        sola_acc_offset_ = 0;
         sola_initialized_ = true;
         return;
     }
 
-    const float* prev_ref = sola_prev_tail_.data() + (sola_prev_tail_.size() - fade_len);
-    size_t cand_base = new_len - chunk_len - fade_len;
-    size_t max_shift = std::min(search_len, cand_base);
-    size_t best_shift = 0;
-    float best_corr = -1e30f;
+    const float* prev_ref = sola_prev_tail_.data();
+    const int max_pos = static_cast<int>(new_len - chunk_len - fade_len);
+    const int center = std::clamp(
+        static_cast<int>(nominal_start) + sola_acc_offset_,
+        half_search,
+        max_pos - half_search
+    );
+    const int lo = center - half_search;
+    const int hi = center + half_search;
 
-    for (size_t s = 0; s <= max_shift; s += 2) {
-        const float* cand = new_tail_48k + cand_base - s;
+    int best_pos = center;
+    float best_score = -1e30f;
+
+    for (int pos = lo; pos <= hi; pos += 2) {
+        const float* cand = new_tail_48k + pos;
         float dot = 0.0f;
         float energy = 1e-8f;
         for (size_t i = 0; i < fade_len; i += 2) {
             dot += prev_ref[i] * cand[i];
             energy += cand[i] * cand[i];
         }
-        float score = dot / std::sqrt(energy);
-        if (score > best_corr) {
-            best_corr = score;
-            best_shift = s;
+        float drift_pen = 0.00015f * std::fabs(static_cast<float>(pos - static_cast<int>(nominal_start))) / static_cast<float>(search_len);
+        float score = dot / std::sqrt(energy) - drift_pen;
+        if (score > best_score) {
+            best_score = score;
+            best_pos = pos;
         }
     }
 
-    const size_t aligned_pos = cand_base - best_shift;
-    const float* aligned = new_tail_48k + aligned_pos;
+    const float* aligned = new_tail_48k + best_pos;
     constexpr float kHalfPi = 1.5707963267948966f;
     for (size_t i = 0; i < fade_len && i < chunk_len; ++i) {
         float t = static_cast<float>(i) / static_cast<float>(std::max<size_t>(1, fade_len - 1));
@@ -524,9 +565,12 @@ void VcPipeline::apply_sola_crossfade(
         std::memcpy(out_chunk_48k + fade_len, aligned + fade_len, (chunk_len - fade_len) * sizeof(float));
     }
 
-    size_t end_pos = std::min(new_len, aligned_pos + chunk_len + fade_len);
-    size_t tail_keep = std::min(end_pos, req_tail);
-    sola_prev_tail_.assign(new_tail_48k + (end_pos - tail_keep), new_tail_48k + end_pos);
+    // Save the UNPLAYED trailing fade_len samples immediately following the emitted chunk
+    sola_prev_tail_.assign(
+        aligned + chunk_len,
+        aligned + chunk_len + fade_len
+    );
+    sola_acc_offset_ = std::clamp(best_pos - static_cast<int>(nominal_start), -half_search, half_search);
 }
 
 bool VcPipeline::process_chunk_16k(
@@ -549,35 +593,49 @@ bool VcPipeline::process_chunk_16k(
         return false;
     }
 
-    // Soft-knee VAD with hangover (~480 ms) so soft Russian consonants and word endings NEVER cut off!
+    // Peak 20 ms sub-window VAD with lookahead (includes right_pad_16k) and ~720 ms hangover
+    // so quiet word-initial Russian consonants (п/т/к/с/ш) and word endings are never cut off.
     const size_t chunk_16k = chunk_len_48k / 3;
     const size_t tail_start = (ctx_total_16k > chunk_16k + right_pad_16k)
                                 ? (ctx_total_16k - chunk_16k - right_pad_16k)
                                 : 0;
-    const size_t tail_end = std::min(ctx_total_16k, tail_start + chunk_16k);
-    float sum_sq = 0.0f;
-    for (size_t i = tail_start; i < tail_end; ++i) sum_sq += ctx_16k[i] * ctx_16k[i];
-    float rms_db = lin_to_db(std::sqrt(sum_sq / static_cast<float>(std::max<size_t>(1, tail_end - tail_start))));
+    float max_win_rms = 0.0f;
+    constexpr size_t kVadWin = 320; // 20 ms @ 16 kHz
+    constexpr size_t kVadHop = 160; // 10 ms @ 16 kHz
+    if (ctx_total_16k > tail_start) {
+        size_t pos = tail_start;
+        while (pos < ctx_total_16k) {
+            size_t end = std::min(ctx_total_16k, pos + kVadWin);
+            float sum_sq = 0.0f;
+            for (size_t i = pos; i < end; ++i) sum_sq += ctx_16k[i] * ctx_16k[i];
+            float w_rms = std::sqrt(sum_sq / static_cast<float>(std::max<size_t>(1, end - pos)));
+            if (w_rms > max_win_rms) max_win_rms = w_rms;
+            if (end == ctx_total_16k) break;
+            pos += kVadHop;
+        }
+    }
+    float rms_db = lin_to_db(max_win_rms);
 
     const float thresh = settings.noise_gate_db - 10.0f;
     if (rms_db >= thresh) {
-        vad_hold_chunks_ = 2;
+        vad_hold_chunks_ = 3;
     } else if (vad_hold_chunks_ > 0) {
         --vad_hold_chunks_;
     } else {
         std::memset(out_chunk_48k, 0, chunk_len_48k * sizeof(float));
-        // Smooth 20 ms cosine fade-out on transition into silence (eliminates hard chop/click!)
+        // Smooth 20 ms cosine fade-out on transition into silence using the unplayed SOLA tail
         if (!was_silent_ && !sola_prev_tail_.empty()) {
             const size_t fade_n = std::min({static_cast<size_t>(960), chunk_len_48k, sola_prev_tail_.size()});
-            const size_t src_off = sola_prev_tail_.size() - fade_n;
             constexpr float kHalfPi = 1.5707963267948966f;
             for (size_t i = 0; i < fade_n; ++i) {
                 float t = static_cast<float>(i) / static_cast<float>(std::max<size_t>(1, fade_n - 1));
                 float w = std::cos(t * kHalfPi);
-                out_chunk_48k[i] = sola_prev_tail_[src_off + i] * w * w;
+                out_chunk_48k[i] = sola_prev_tail_[i] * w * w;
             }
         }
         sola_initialized_ = false;
+        sola_acc_offset_ = 0;
+        sola_prev_tail_.clear();
         was_silent_ = true;
         silence_skipped_out = true;
         return true;
@@ -585,9 +643,11 @@ bool VcPipeline::process_chunk_16k(
 
     auto t0 = std::chrono::steady_clock::now();
 
-    // Compute exact skip_head so Flow + HiFi-GAN GeneratorNSF ONLY process the trailing active block + crossfade + SOLA search
+    // Compute exact skip_head with 120 ms left margin so Flow + HiFi-GAN GeneratorNSF never place
+    // zero-padding artifacts on the SOLA seam.
     const int total_frames_100 = static_cast<int>(ctx_total_16k / 160);
-    const int need_ms = std::clamp(settings.chunk_ms, 160, 480) + std::clamp(settings.crossfade_ms, 20, 60) + 16 + static_cast<int>(right_pad_16k / 16);
+    const int chunk_ms_aligned = ((std::clamp(settings.chunk_ms, 160, 480) + 10) / 20) * 20;
+    const int need_ms = chunk_ms_aligned + std::clamp(settings.crossfade_ms, 20, 60) + 24 + static_cast<int>(right_pad_16k / 16) + 120;
     const int need_frames_100 = (need_ms + 9) / 10 + 4;
     const int skip_head = std::max(0, total_frames_100 - need_frames_100);
 
@@ -613,9 +673,9 @@ bool VcPipeline::process_chunk_16k(
     size_t fade_len = static_cast<size_t>(std::clamp(settings.crossfade_ms, 16, 80)) * 48;
     apply_sola_crossfade(out_48k.data(), out_48k.size(), chunk_len_48k, fade_len, out_chunk_48k);
 
-    // Smooth 10 ms cosine fade-in when resuming from silence
+    // Gentle 3 ms cosine fade-in when resuming from silence (preserves sharp initial plosives П/Т/К)
     if (was_silent_) {
-        const size_t fi = std::min<size_t>(480, chunk_len_48k);
+        const size_t fi = std::min<size_t>(144, chunk_len_48k);
         constexpr float kHalfPi = 1.5707963267948966f;
         for (size_t i = 0; i < fi; ++i) {
             float t = static_cast<float>(i) / static_cast<float>(std::max<size_t>(1, fi - 1));

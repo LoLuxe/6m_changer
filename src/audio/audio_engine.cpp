@@ -304,7 +304,7 @@ void AudioEngine::worker_loop() {
     std::vector<float> clean_16k;
     std::vector<float> chunk_out_48k;
     size_t queued_chunks = 0;
-    constexpr size_t kRightPad16k = 16000 * 32 / 1000; // 32 ms right lookahead pad
+    constexpr size_t kRightPad16k = 16000 * 60 / 1000; // 60 ms right lookahead pad (exact 3 x 20 ms ContentVec frames)
 
     while (running_.load()) {
         VoiceSettings s;
@@ -313,9 +313,14 @@ void AudioEngine::worker_loop() {
             s = settings_;
         }
 
-        const size_t chunk_len_48k = static_cast<size_t>(std::clamp(s.chunk_ms, 160, 480)) * 48;
+        // Snap chunk_ms and context_ms to exact 20 ms multiples matching ContentVec stride (320 samples @ 16 kHz)
+        const int chunk_ms_aligned = ((std::clamp(s.chunk_ms, 160, 480) + 10) / 20) * 20;
+        const int ctx_ms_aligned = ((std::clamp(s.context_ms, 320, 1600) + 10) / 20) * 20;
+        s.chunk_ms = chunk_ms_aligned;
+        s.context_ms = ctx_ms_aligned;
+        const size_t chunk_len_48k = static_cast<size_t>(chunk_ms_aligned) * 48;
         const size_t chunk_len_16k = chunk_len_48k / 3;
-        const size_t ctx_keep_16k = static_cast<size_t>(std::clamp(s.context_ms, 320, 1200)) * 16;
+        const size_t ctx_keep_16k = static_cast<size_t>(ctx_ms_aligned) * 16;
         const size_t total_16k = ctx_keep_16k + chunk_len_16k + kRightPad16k;
         if (ctx_16k.size() != total_16k) {
             ctx_16k.assign(total_16k, 0.0f);
@@ -329,11 +334,13 @@ void AudioEngine::worker_loop() {
         chunk_48k.resize(chunk_len_48k);
         in_ring_.pop(chunk_48k.data(), chunk_len_48k);
 
-        // Keep input queue tight so latency doesn't drift, while allowing brief OS scheduling spikes
+        // Keep input queue tight only when severely behind so we never slice silently mid-syllable
         size_t backlog = in_ring_.available_read();
-        if (backlog > chunk_len_48k * 3) {
+        if (backlog > chunk_len_48k * 4) {
             std::vector<float> drop(backlog - chunk_len_48k);
             in_ring_.pop(drop.data(), drop.size());
+            ctx_16k.assign(total_16k, 0.0f);
+            pipeline_.reset_stream();
         }
 
         // Gentle input gain / rumble cut (let GTCRN handle noise cleanly!)

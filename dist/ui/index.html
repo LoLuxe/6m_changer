@@ -703,8 +703,8 @@
       </div>
       <div class="d-group">
         <div class="d-range-row"><span class="d-label" style="width:120px;margin:0;">Сглаж. F0: <b id="lblF0Rad">3</b></span><input type="range" class="d-range" id="rngF0Rad" min="0" max="7" step="1" value="3" /></div>
-        <div class="d-range-row"><span class="d-label" style="width:120px;margin:0;">Чанк: <b id="lblChunk">240</b> мс</span><input type="range" class="d-range" id="rngChunk" min="160" max="480" step="16" value="240" /></div>
-        <div class="d-range-row"><span class="d-label" style="width:120px;margin:0;">Контекст: <b id="lblCtx">320</b> мс</span><input type="range" class="d-range" id="rngCtx" min="320" max="960" step="32" value="320" /></div>
+        <div class="d-range-row"><span class="d-label" style="width:120px;margin:0;">Чанк: <b id="lblChunk">240</b> мс</span><input type="range" class="d-range" id="rngChunk" min="160" max="480" step="20" value="240" /></div>
+        <div class="d-range-row"><span class="d-label" style="width:120px;margin:0;">Контекст: <b id="lblCtx">640</b> мс</span><input type="range" class="d-range" id="rngCtx" min="320" max="1600" step="20" value="640" /></div>
         <div class="d-range-row"><span class="d-label" style="width:120px;margin:0;">Кроссфейд: <b id="lblXfade">40</b> мс</span><input type="range" class="d-range" id="rngXfade" min="20" max="60" step="5" value="40" /></div>
         <div class="d-range-row"><span class="d-label" style="width:120px;margin:0;">Вх. гейн: <b id="lblInG">0.0</b> дБ</span><input type="range" class="d-range" id="rngInG" min="-18" max="18" step="0.5" value="0" /></div>
         <div class="d-range-row"><span class="d-label" style="width:120px;margin:0;">Вых. гейн: <b id="lblOutG">0.0</b> дБ</span><input type="range" class="d-range" id="rngOutG" min="-18" max="18" step="0.5" value="0" /></div>
@@ -763,10 +763,10 @@
   let state = {
     appName: "6m changer", appVersion: "1.0.0", githubRepo: "LoLuxe/6m_changer",
     voice: {
-      pitch_semitones: 12, formant_shift: 0, index_rate: 0.48, protect: 0.35, rms_mix_rate: 0.25,
+      pitch_semitones: 12, formant_shift: 0, index_rate: 0.42, protect: 0.38, rms_mix_rate: 0.75,
       f0_filter_radius: 3, warm_mic_filter: true,
-      pitch_method: 0, chunk_ms: 240, context_ms: 320, crossfade_ms: 40,
-      gtcrn_enabled: true, gtcrn_strength: 0.85, input_gain_db: 0, noise_gate_db: -50,
+      pitch_method: 0, chunk_ms: 240, context_ms: 640, crossfade_ms: 40,
+      gtcrn_enabled: true, gtcrn_strength: 0.85, input_gain_db: 0, noise_gate_db: -55,
       noise_suppress: true, output_gain_db: 0, eq_low_db: -1, eq_mid_db: 0.5, eq_air_db: 1.5,
       deesser: 0.25, compressor: 0.25, limiter: true, dry_wet: 1.0
     },
@@ -866,13 +866,13 @@
 
   const gtKnobs = document.getElementById("gtcrnKnobs");
   makeKnob(gtKnobs, { key: "gtcrn_strength", label: "Шумодав", size: 54, min: 0, max: 1, step: 0.01, def: 0.85, topLabel: true, fmt: v => Math.round(v * 100) + "%" });
-  makeKnob(gtKnobs, { key: "noise_gate_db", label: "Гейт", size: 54, min: -70, max: -10, step: 1, def: -50, topLabel: true, fmt: v => Math.round(v) + " дБ" });
-  makeKnob(gtKnobs, { key: "protect", label: "Защита", size: 54, min: 0, max: 0.5, step: 0.01, def: 0.35, topLabel: true, fmt: v => Math.round(v * 100) + "%" });
+  makeKnob(gtKnobs, { key: "noise_gate_db", label: "Гейт", size: 54, min: -70, max: -10, step: 1, def: -55, topLabel: true, fmt: v => Math.round(v) + " дБ" });
+  makeKnob(gtKnobs, { key: "protect", label: "Защита", size: 54, min: 0, max: 0.5, step: 0.01, def: 0.38, topLabel: true, fmt: v => Math.round(v * 100) + "%" });
 
   const dyKnobs = document.getElementById("dynKnobs");
   makeKnob(dyKnobs, { key: "compressor", label: "Компресс.", size: 54, min: 0, max: 1, step: 0.01, def: 0.25, topLabel: true, fmt: v => Math.round(v * 100) + "%" });
   makeKnob(dyKnobs, { key: "deesser", label: "Де-эссер", size: 54, min: 0, max: 1, step: 0.01, def: 0.25, topLabel: true, fmt: v => Math.round(v * 100) + "%" });
-  makeKnob(dyKnobs, { key: "rms_mix_rate", label: "Огибающая", size: 54, min: 0, max: 1, step: 0.01, def: 0.25, topLabel: true, fmt: v => Math.round(v * 100) + "%" });
+  makeKnob(dyKnobs, { key: "rms_mix_rate", label: "Огибающая", size: 54, min: 0, max: 1, step: 0.01, def: 0.75, topLabel: true, fmt: v => Math.round(v * 100) + "%" });
 
   // ===== VU Meters =====
   const VU_SEGS = 18;

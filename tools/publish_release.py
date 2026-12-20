@@ -26,16 +26,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 SETUP_EXE = ROOT / "installer" / "out" / "6mChanger_Setup.exe"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 TAG = f"v{VERSION}"
 REPO = "LoLuxe/6m_changer"
 
 CHANGELOG_RU = (
-    "6m changer v1.0.0 — первый студийный релиз!\n"
-    "• 5 нативных русских женских голосов RVC v2: Эвелина, Даша (48 кГц), Полина (48 кГц), Оляша, Ева\n"
-    "• Максимальная естественность: сглаживание тона F0 (median filter), тёплый фильтр 14.5 кГц, RMS Mix, автокалибровка тона\n"
-    "• Сверхбыстрый нейрошумодав GTCRN + FCPE (~11 мс) + автовыбор GPU DirectML\n"
-    "• Тёмный 3D-монохромный интерфейс с editorial B&W портретами, модульный установщик и автообновление через GitHub"
+    "6m changer v1.1.0 — чёткая дикция без съеденных букв и артефактов в реалтайме!\n"
+    "• Исправлен потоковый SOLA-кроссфейд: симметричный поиск ±6 мс с антидрейфом и без повторения хвостов\n"
+    "• Добавлен 120 мс запас слева для Flow/HiFi-GAN и 60 мс правый lookahead — убраны щелчки и мыло на стыках\n"
+    "• Точное выравнивание ContentVec (reflect pad 10 мс) ↔ FCPE и сетка чанков кратно 20 мс\n"
+    "• Пиковый 20 мс VAD с lookahead и расширенный hangover (~720 мс) — мягкие согласные (п/т/к/с/ш) больше не режутся\n"
+    "• Обновлены пресеты и дефолты: context=640 мс, rms_mix_rate=0.75 (пол 0.35), index_rate=0.42, protect=0.38"
 )
 
 
@@ -60,7 +61,7 @@ def make_zip(out_path: Path, items: list[tuple[Path, str]]) -> dict:
     return {"name": out_path.name, "size": sz, "sha256": digest}
 
 
-def build_release(out_dir: Path, base_url: str) -> Path:
+def build_release(out_dir: Path, base_url: str, core_only: bool = False, models_manifest: Path | None = None) -> Path:
     if out_dir.exists():
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -83,29 +84,44 @@ def build_release(out_dir: Path, base_url: str) -> Path:
         core_items.append((p, rel.as_posix()))
     core_info = make_zip(out_dir / f"6mChanger_core_{TAG}.zip", core_items)
 
-    # 3. Base neural models zip (ContentVec + FCPE + GTCRN)
-    base_dir = DIST / "models" / "base"
-    base_items = [(p, p.name) for p in sorted(base_dir.iterdir()) if p.is_file()]
-    base_info = make_zip(out_dir / "6mChanger_base_models.zip", base_items)
+    if core_only:
+        if models_manifest is None or not models_manifest.is_file():
+            raise SystemExit(f"--core-only requires an existing --models-manifest file (got: {models_manifest})")
+        prev = json.loads(models_manifest.read_text(encoding="utf-8"))
+        if "base_models" not in prev or "voices" not in prev:
+            raise SystemExit(f"Models manifest {models_manifest} is missing 'base_models' or 'voices'")
+        base_models_entry = prev["base_models"]
+        voices_manifest = prev["voices"]
+        print(f"[core-only] reusing base_models & {len(voices_manifest)} voices from {models_manifest}", flush=True)
+    else:
+        # 3. Base neural models zip (ContentVec + FCPE + GTCRN)
+        base_dir = DIST / "models" / "base"
+        base_items = [(p, p.name) for p in sorted(base_dir.iterdir()) if p.is_file()]
+        base_info = make_zip(out_dir / "6mChanger_base_models.zip", base_items)
+        base_models_entry = {
+            "url": f"{base_url}/{base_info['name']}",
+            "size": base_info["size"],
+            "sha256": base_info["sha256"],
+        }
 
-    # 4. Individual voice packs (modular install + 1-click in-app download!)
-    voices_manifest = []
-    voices_root = DIST / "models" / "voices"
-    for vd in sorted(d for d in voices_root.iterdir() if d.is_dir()):
-        meta = json.loads((vd / "voice.json").read_text(encoding="utf-8"))
-        v_items = [(p, p.name) for p in sorted(vd.iterdir()) if p.is_file()]
-        v_info = make_zip(out_dir / f"voice_{vd.name}.zip", v_items)
-        voices_manifest.append({
-            "id": vd.name,
-            "name": meta.get("name", vd.name),
-            "description": meta.get("description", ""),
-            "sample_rate": meta.get("sample_rate", 40000),
-            "target_f0_hz": meta.get("target_f0_hz", 230.0),
-            "avatar": meta.get("avatar", ""),
-            "url": f"{base_url}/{v_info['name']}",
-            "size": v_info["size"],
-            "sha256": v_info["sha256"],
-        })
+        # 4. Individual voice packs (modular install + 1-click in-app download!)
+        voices_manifest = []
+        voices_root = DIST / "models" / "voices"
+        for vd in sorted(d for d in voices_root.iterdir() if d.is_dir()):
+            meta = json.loads((vd / "voice.json").read_text(encoding="utf-8"))
+            v_items = [(p, p.name) for p in sorted(vd.iterdir()) if p.is_file()]
+            v_info = make_zip(out_dir / f"voice_{vd.name}.zip", v_items)
+            voices_manifest.append({
+                "id": vd.name,
+                "name": meta.get("name", vd.name),
+                "description": meta.get("description", ""),
+                "sample_rate": meta.get("sample_rate", 40000),
+                "target_f0_hz": meta.get("target_f0_hz", 230.0),
+                "avatar": meta.get("avatar", ""),
+                "url": f"{base_url}/{v_info['name']}",
+                "size": v_info["size"],
+                "sha256": v_info["sha256"],
+            })
 
     manifest = {
         "version": VERSION,
@@ -116,11 +132,7 @@ def build_release(out_dir: Path, base_url: str) -> Path:
             "size": core_info["size"],
             "sha256": core_info["sha256"],
         },
-        "base_models": {
-            "url": f"{base_url}/{base_info['name']}",
-            "size": base_info["size"],
-            "sha256": base_info["sha256"],
-        },
+        "base_models": base_models_entry,
         "voices": voices_manifest,
     }
     mf_path = out_dir / "manifest.json"
@@ -309,11 +321,13 @@ def main():
     ap.add_argument("--out-dir", type=Path, default=ROOT / "release_out" / TAG)
     ap.add_argument("--base-url", type=str, default=f"https://github.com/{REPO}/releases/download/{TAG}")
     ap.add_argument("--skip-build", action="store_true", help="Reuse existing --out-dir without re-zipping")
+    ap.add_argument("--core-only", action="store_true", help="Build only setup + core zip and reuse models from --models-manifest")
+    ap.add_argument("--models-manifest", type=Path, default=ROOT / "release_out" / "v1.0.0" / "manifest.json")
     ap.add_argument("--upload", action="store_true")
     args = ap.parse_args()
 
     if not args.skip_build:
-        build_release(args.out_dir, args.base_url.rstrip("/"))
+        build_release(args.out_dir, args.base_url.rstrip("/"), core_only=args.core_only, models_manifest=args.models_manifest)
     else:
         print(f"[skip-build] Using existing {args.out_dir}", flush=True)
 

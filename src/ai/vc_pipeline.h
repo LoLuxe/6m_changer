@@ -135,6 +135,7 @@ private:
 
     std::vector<float> sola_prev_tail_;
     bool sola_initialized_ = false;
+    int sola_acc_offset_ = 0;
     int vad_hold_chunks_ = 0;
     bool was_silent_ = true;
 };

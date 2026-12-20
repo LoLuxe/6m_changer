@@ -1031,16 +1031,17 @@ static int run_self_test(const std::string& exe_dir, const std::string& in_wav, 
     mv::VoiceSettings s;
     s.pitch_semitones = 12.0f;
     s.formant_shift = 0.0f;
-    s.index_rate = 0.48f;
-    s.protect = 0.35f;
-    s.rms_mix_rate = 0.25f;
+    s.index_rate = 0.42f;
+    s.protect = 0.38f;
+    s.rms_mix_rate = 0.75f;
     s.f0_filter_radius = 3;
     s.warm_mic_filter = true;
     s.pitch_method = mv::PitchMethod::FCPE;
     s.gtcrn_enabled = true;
     s.gtcrn_strength = 0.85f;
+    s.noise_gate_db = -55.0f;
     s.chunk_ms = 240;
-    s.context_ms = 320;
+    s.context_ms = 640;
     s.crossfade_ms = 40;
 
     for (size_t i = 0; i < voices.size(); ++i) {
@@ -1057,9 +1058,9 @@ static int run_self_test(const std::string& exe_dir, const std::string& in_wav, 
              i, voices[i].name.c_str(), voices[i].sample_rate, out_wav.c_str(), ms,
              off_tm.cv_ms, off_tm.idx_ms, off_tm.f0_ms, off_tm.gen_ms);
 
-        constexpr size_t kCtx16 = (320 + 240 + 32) * 16;
+        constexpr size_t kCtx16 = (640 + 240 + 60) * 16;
         constexpr size_t kChunk48 = 240 * 48;
-        constexpr size_t kPad16 = 32 * 16;
+        constexpr size_t kPad16 = 60 * 16;
         std::vector<float> ctx(kCtx16, 0.0f);
         for (size_t k = 0; k < kCtx16; ++k) ctx[k] = 0.22f * std::sin(2.0f * 3.14159265f * 125.0f * k / 16000.0f);
         std::vector<float> out_c(kChunk48, 0.0f);
@@ -1068,11 +1069,161 @@ static int run_self_test(const std::string& exe_dir, const std::string& in_wav, 
         pipe.process_chunk_16k(ctx.data(), ctx.size(), kChunk48, kPad16, s, out_c.data(), ims, sk, err);
         pipe.process_chunk_16k(ctx.data(), ctx.size(), kChunk48, kPad16, s, out_c.data(), ims, sk, err);
         mv::StageTimings rt_tm = pipe.last_timings();
-        logf("[bench] voice[%zu] rt-chunk (240ms chunk / 320ms ctx): %.1f ms | cv=%.1f idx=%.1f f0=%.1f gen=%.1f\n",
+        logf("[bench] voice[%zu] rt-chunk (240ms chunk / 640ms ctx): %.1f ms | cv=%.1f idx=%.1f f0=%.1f gen=%.1f\n",
              i, ims, rt_tm.cv_ms, rt_tm.idx_ms, rt_tm.f0_ms, rt_tm.gen_ms);
     }
 
     logf("[PASS] self-test completed cleanly.\n");
+    if (lf) fclose(lf);
+    return 0;
+}
+
+static int run_self_test_stream(
+    const std::string& exe_dir,
+    const std::string& in_wav,
+    const std::string& out_wav,
+    const std::string& voice_id,
+    float pitch_semitones,
+    mv::ComputeBackend backend
+) {
+    FILE* lf = fopen((exe_dir + "\\self_test.log").c_str(), "w");
+    auto logf = [&](const char* fmt, ...) {
+        va_list ap;
+        va_start(ap, fmt);
+        vprintf(fmt, ap);
+        fflush(stdout);
+        va_end(ap);
+        if (lf) {
+            va_start(ap, fmt);
+            vfprintf(lf, fmt, ap);
+            fflush(lf);
+            va_end(ap);
+        }
+    };
+
+    const char* bname = (backend == mv::ComputeBackend::Cpu) ? "CPU" : (backend == mv::ComputeBackend::DirectML ? "DirectML" : "Auto");
+    logf("[self-test-stream] 6m changer v%s backend=%s voice=%s pitch=%.1f\n",
+         mv::kAppVersion, bname, voice_id.empty() ? "(first)" : voice_id.c_str(), pitch_semitones);
+
+    std::vector<float> in_raw;
+    int in_sr = 0;
+    std::string err;
+    if (!mv::read_wav_mono(in_wav, in_raw, in_sr, err)) {
+        logf("[FAIL] read_wav_mono: %s\n", err.c_str()); if (lf) fclose(lf); return 1;
+    }
+    std::vector<float> in_48k;
+    mv::resample_linear_cubic(in_raw.data(), in_raw.size(), in_sr, 48000, in_48k);
+
+    mv::VcPipeline pipe;
+    if (!pipe.init_runtime(err)) { logf("[FAIL] init_runtime: %s\n", err.c_str()); if (lf) fclose(lf); return 2; }
+    if (!pipe.load_base_models(exe_dir + "\\models\\base", backend, -1, err)) {
+        logf("[FAIL] load_base_models: %s\n", err.c_str()); if (lf) fclose(lf); return 3;
+    }
+
+    auto voices = mv::scan_voices(exe_dir + "\\models\\voices");
+    if (voices.empty()) { logf("[FAIL] no voices found\n"); if (lf) fclose(lf); return 4; }
+    size_t vi = 0;
+    if (!voice_id.empty()) {
+        for (size_t i = 0; i < voices.size(); ++i) if (voices[i].id == voice_id) { vi = i; break; }
+    }
+    if (!pipe.load_voice(voices[vi], backend, -1, err)) {
+        logf("[FAIL] load_voice: %s\n", err.c_str()); if (lf) fclose(lf); return 5;
+    }
+
+    mv::VoiceSettings s;
+    s.pitch_semitones = pitch_semitones;
+    s.formant_shift = 0.0f;
+    s.index_rate = 0.42f;
+    s.protect = 0.38f;
+    s.rms_mix_rate = 0.75f;
+    s.f0_filter_radius = 3;
+    s.warm_mic_filter = true;
+    s.pitch_method = mv::PitchMethod::FCPE;
+    s.gtcrn_enabled = true;
+    s.gtcrn_strength = 0.85f;
+    s.noise_gate_db = -55.0f;
+    s.chunk_ms = 240;
+    s.context_ms = 640;
+    s.crossfade_ms = 40;
+
+    const size_t chunk_len_48k = static_cast<size_t>(s.chunk_ms) * 48;
+    const size_t chunk_len_16k = chunk_len_48k / 3;
+    const size_t ctx_keep_16k = static_cast<size_t>(s.context_ms) * 16;
+    constexpr size_t kRightPad16k = 16000 * 60 / 1000; // 60 ms
+    const size_t total_16k = ctx_keep_16k + chunk_len_16k + kRightPad16k;
+
+    // Pad tail by one chunk + right lookahead so the final syllable flushes through the rolling buffer
+    in_48k.resize(in_48k.size() + chunk_len_48k + kRightPad16k * 3, 0.0f);
+
+    mv::InputPreprocessor pre(48000);
+    mv::OutputPostprocessor post(48000);
+    pipe.reset_stream();
+
+    std::vector<float> ctx_16k(total_16k, 0.0f);
+    std::vector<float> chunk_48k, chunk_16k, clean_16k, chunk_out_48k, full_out;
+    full_out.reserve(in_48k.size());
+
+    int n_chunks = 0, n_active = 0;
+    float sum_inf = 0.0f, max_inf = 0.0f;
+    float sum_cv = 0.0f, sum_idx = 0.0f, sum_f0 = 0.0f, sum_gen = 0.0f;
+
+    for (size_t pos = 0; pos < in_48k.size(); pos += chunk_len_48k) {
+        chunk_48k.assign(chunk_len_48k, 0.0f);
+        size_t take = std::min(chunk_len_48k, in_48k.size() - pos);
+        std::memcpy(chunk_48k.data(), in_48k.data() + pos, take * sizeof(float));
+
+        mv::VoiceSettings pre_s = s;
+        pre_s.noise_gate_db = -80.0f;
+        pre.process(chunk_48k.data(), chunk_len_48k, pre_s);
+
+        mv::resample_linear_cubic(chunk_48k.data(), chunk_len_48k, 48000, 16000, chunk_16k);
+        float gtcrn_ms = 0.0f;
+        std::string gerr;
+        if (s.gtcrn_enabled && s.gtcrn_strength > 0.02f && pipe.has_gtcrn()) {
+            if (!pipe.denoise_16k_stream(chunk_16k.data(), chunk_16k.size(), s.gtcrn_strength, clean_16k, gtcrn_ms, gerr)) {
+                clean_16k = chunk_16k;
+            }
+        } else {
+            clean_16k = chunk_16k;
+        }
+
+        size_t shift = std::min(clean_16k.size(), ctx_16k.size());
+        std::memmove(ctx_16k.data(), ctx_16k.data() + shift, (ctx_16k.size() - shift) * sizeof(float));
+        std::memcpy(ctx_16k.data() + (ctx_16k.size() - shift), clean_16k.data(), shift * sizeof(float));
+
+        chunk_out_48k.assign(chunk_len_48k, 0.0f);
+        float infer_ms = 0.0f;
+        bool skipped = false;
+        if (!pipe.process_chunk_16k(ctx_16k.data(), ctx_16k.size(), chunk_len_48k, kRightPad16k, s, chunk_out_48k.data(), infer_ms, skipped, err)) {
+            logf("[FAIL] process_chunk_16k at chunk %d: %s\n", n_chunks, err.c_str()); if (lf) fclose(lf); return 6;
+        }
+        if (!skipped) {
+            post.process(chunk_out_48k.data(), chunk_48k.data(), chunk_len_48k, s);
+            mv::StageTimings tm = pipe.last_timings();
+            sum_inf += infer_ms;
+            if (infer_ms > max_inf) max_inf = infer_ms;
+            sum_cv += tm.cv_ms; sum_idx += tm.idx_ms; sum_f0 += tm.f0_ms; sum_gen += tm.gen_ms;
+            ++n_active;
+            logf("  [chunk %2d] active inf=%.1f ms (gt=%.1f cv=%.1f idx=%.1f f0=%.1f gen=%.1f)\n",
+                 n_chunks, infer_ms, gtcrn_ms, tm.cv_ms, tm.idx_ms, tm.f0_ms, tm.gen_ms);
+        } else {
+            logf("  [chunk %2d] silence skipped (gt=%.1f ms)\n", n_chunks, gtcrn_ms);
+        }
+        full_out.insert(full_out.end(), chunk_out_48k.begin(), chunk_out_48k.end());
+        ++n_chunks;
+    }
+
+    if (!mv::write_wav_mono_16(out_wav, full_out.data(), full_out.size(), 48000, err)) {
+        logf("[FAIL] write_wav_mono_16: %s\n", err.c_str()); if (lf) fclose(lf); return 7;
+    }
+    if (n_active > 0) {
+        logf("[summary] voice=%s chunks=%d active=%d avg_inf=%.1f ms max_inf=%.1f ms (cv=%.1f idx=%.1f f0=%.1f gen=%.1f) -> %s\n",
+             voices[vi].id.c_str(), n_chunks, n_active,
+             sum_inf / n_active, max_inf,
+             sum_cv / n_active, sum_idx / n_active, sum_f0 / n_active, sum_gen / n_active,
+             out_wav.c_str());
+    }
+    logf("[PASS] self-test-stream completed cleanly.\n");
     if (lf) fclose(lf);
     return 0;
 }
@@ -1092,23 +1243,40 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     bool force_dml = false;
     bool smoke_ui = false;
     bool do_self_test = false;
-    std::string st_in, st_out_dir;
+    bool do_self_test_stream = false;
+    float st_pitch = 12.0f;
+    std::string st_in, st_out_dir, st_voice_id;
     std::string screenshot_path;
     for (size_t i = 1; i < args.size(); ++i) {
         if (args[i] == "--cpu") force_cpu = true;
         else if (args[i] == "--dml") force_dml = true;
         else if (args[i] == "--smoke-ui") smoke_ui = true;
         else if (args[i] == "--screenshot" && i + 1 < args.size()) screenshot_path = args[++i];
+        else if (args[i] == "--pitch" && i + 1 < args.size()) st_pitch = static_cast<float>(std::atof(args[++i].c_str()));
         else if (args[i] == "--self-test" && i + 2 < args.size()) {
             do_self_test = true;
             st_in = args[++i];
             st_out_dir = args[++i];
+        } else if (args[i] == "--self-test-stream" && i + 2 < args.size()) {
+            do_self_test_stream = true;
+            st_in = args[++i];
+            st_out_dir = args[++i];
+            if (i + 1 < args.size() && !args[i + 1].empty() && args[i + 1][0] != '-') {
+                st_voice_id = args[++i];
+            }
         }
     }
     if (do_self_test) {
         attach_console_for_cli();
         mv::ComputeBackend b = force_cpu ? mv::ComputeBackend::Cpu : (force_dml ? mv::ComputeBackend::DirectML : mv::ComputeBackend::Auto);
         int rc = run_self_test(exe_dir, st_in, st_out_dir, b);
+        CoUninitialize();
+        return rc;
+    }
+    if (do_self_test_stream) {
+        attach_console_for_cli();
+        mv::ComputeBackend b = force_cpu ? mv::ComputeBackend::Cpu : (force_dml ? mv::ComputeBackend::DirectML : mv::ComputeBackend::Auto);
+        int rc = run_self_test_stream(exe_dir, st_in, st_out_dir, st_voice_id, st_pitch, b);
         CoUninitialize();
         return rc;
     }
