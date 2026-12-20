@@ -1,0 +1,3 @@
+101 ICON "../resources/app.ico"
+201 RCDATA "../dist/WebView2Loader.dll"
+202 RCDATA "generated/setup_bundle.html"

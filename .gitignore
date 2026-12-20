@@ -1,0 +1,26 @@
+# Build outputs & generated installer artifacts
+build/
+release_out/
+installer/out/
+installer/generated/
+tools/_tmp/
+
+# Large binaries, packaged archives & AI models (distributed via GitHub Releases)
+dist/models/
+dist/*.exe
+dist/*.dll
+dist/config.json
+dist/self_test.log
+*.zip
+*.onnx
+*.vidx
+*.pth
+*.index
+*.wav
+
+# Local caches & temporary guides
+__pycache__/
+*.pyc
+GITHUB_RELEASE_GUIDE_RU.txt
+.vscode/
+.idea/

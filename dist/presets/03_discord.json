@@ -1,0 +1,30 @@
+{
+  "name": "Discord / Игры",
+  "description": "Максимальный шумодав GTCRN и низкая задержка",
+  "settings": {
+    "pitch_semitones": 12.0,
+    "formant_shift": 0.0,
+    "index_rate": 0.45,
+    "protect": 0.33,
+    "rms_mix_rate": 0.25,
+    "f0_filter_radius": 3,
+    "warm_mic_filter": true,
+    "pitch_method": 0,
+    "chunk_ms": 192,
+    "context_ms": 320,
+    "crossfade_ms": 35,
+    "gtcrn_enabled": true,
+    "gtcrn_strength": 0.95,
+    "input_gain_db": 1.0,
+    "noise_gate_db": -48.0,
+    "noise_suppress": true,
+    "output_gain_db": 1.0,
+    "eq_low_db": -1.5,
+    "eq_mid_db": 1.5,
+    "eq_air_db": 1.5,
+    "deesser": 0.28,
+    "compressor": 0.40,
+    "limiter": true,
+    "dry_wet": 1.0
+  }
+}

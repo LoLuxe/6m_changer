@@ -1,0 +1,1257 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>6m changer</title>
+<style>
+  :root {
+    --bg: #040406;
+    --card-top: #141418;
+    --card-bot: #09090c;
+    --card-border: rgba(255,255,255,0.075);
+    --card-spec: rgba(255,255,255,0.095);
+    --text: #f3f3f6;
+    --muted: #8b8b96;
+    --dim: #5c5c66;
+    --dot-live: #52d17a;
+    --radius: 20px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-drag: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background:
+      radial-gradient(950px 440px at 54% -10%, rgba(255,255,255,0.048), transparent 65%),
+      radial-gradient(620px 380px at 8% 100%, rgba(255,255,255,0.02), transparent 70%),
+      var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 99px; }
+
+  .app {
+    display: flex; flex-direction: column;
+    width: 100%; height: 100%;
+    padding: 0 14px 14px;
+    gap: 10px;
+  }
+
+  /* ===== Titlebar ===== */
+  .titlebar {
+    height: 46px; flex: 0 0 46px;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 4px 2px 0;
+  }
+  .tb-drag { display: flex; align-items: center; gap: 10px; flex: 1; height: 100%; cursor: default; }
+  .logo-img {
+    width: 28px; height: 28px; border-radius: 8px;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.85), 0 0 0 1px rgba(255,255,255,0.12);
+    object-fit: cover;
+  }
+  .brand-name { font-size: 15px; font-weight: 700; letter-spacing: 0.2px; color: #f8f8fb; }
+  .ver-pill {
+    height: 20px; padding: 0 7px; border-radius: 99px;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.09);
+    color: #9e9ea9; font-size: 10px; font-weight: 600;
+    display: inline-flex; align-items: center;
+  }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 24px; padding: 0 11px; border-radius: 99px;
+    background: linear-gradient(180deg, #16161b 0%, #0b0b0e 100%);
+    border: 1px solid rgba(255,255,255,0.08);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.07);
+    font-size: 11px; color: #c4c4ce;
+  }
+  .status-dot { width: 6.5px; height: 6.5px; border-radius: 50%; background: #6c6c75; transition: all .2s; }
+  .status-dot.live { background: var(--dot-live); box-shadow: 0 0 8px rgba(82,209,122,0.75); }
+  .status-dot.err { background: #ffffff; box-shadow: 0 0 8px rgba(255,255,255,0.8); }
+
+  .tb-actions { display: flex; align-items: center; gap: 6px; }
+  .pill-btn {
+    position: relative;
+    height: 28px; padding: 0 11px; border-radius: 99px;
+    background: linear-gradient(180deg, #1c1c22 0%, #0f0f13 100%);
+    border: 1px solid rgba(255,255,255,0.09);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.10), 0 4px 12px rgba(0,0,0,0.55);
+    color: #d8d8e0; font-size: 11.5px; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 6px;
+    cursor: pointer; transition: all .15s ease;
+  }
+  .pill-btn:hover { background: linear-gradient(180deg, #272730 0%, #15151a 100%); border-color: rgba(255,255,255,0.22); color: #fff; }
+  .pill-btn:active { transform: translateY(1px); }
+  .pill-btn.active {
+    background: linear-gradient(180deg, #4b4b54 0%, #27272d 100%);
+    border-color: rgba(255,255,255,0.30);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.32), 0 0 14px rgba(255,255,255,0.09);
+    color: #fff;
+  }
+  .upd-badge-dot {
+    display: none; width: 6px; height: 6px; border-radius: 50%;
+    background: #fff; box-shadow: 0 0 8px #fff;
+  }
+  .upd-badge-dot.show { display: inline-block; }
+
+  .win-sep { width: 1px; height: 18px; background: rgba(255,255,255,0.09); margin: 0 2px; }
+  .win-btn {
+    width: 28px; height: 28px; border-radius: 9px;
+    background: linear-gradient(180deg, #17171c 0%, #0c0c0f 100%);
+    border: 1px solid rgba(255,255,255,0.07);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.07);
+    color: #a4a4b0; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: all .15s ease;
+  }
+  .win-btn:hover { background: linear-gradient(180deg, #292932 0%, #16161b 100%); border-color: rgba(255,255,255,0.2); color: #fff; }
+  .win-btn.close:hover {
+    background: linear-gradient(180deg, #f2f2f5 0%, #c9c9d1 100%);
+    border-color: #fff; color: #050507;
+    box-shadow: 0 0 14px rgba(255,255,255,0.35);
+  }
+
+  /* ===== Cards ===== */
+  .card {
+    position: relative;
+    background: linear-gradient(180deg, var(--card-top) 0%, var(--card-bot) 100%);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius);
+    box-shadow: inset 0 1px 0 var(--card-spec), inset 0 -1px 0 rgba(0,0,0,0.6), 0 14px 34px rgba(0,0,0,0.75);
+    padding: 14px 16px;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 9px; gap: 8px; flex-shrink: 0;
+  }
+  .card-title { font-size: 13px; font-weight: 600; color: #ececf2; letter-spacing: 0.15px; display: inline-flex; align-items: center; gap: 7px; }
+  .card-sub { font-size: 10.5px; color: var(--muted); }
+
+  /* ===== Workspace Grid ===== */
+  .workspace {
+    flex: 1; min-height: 0;
+    display: grid;
+    grid-template-columns: 208px 1fr;
+    gap: 12px;
+  }
+  .sidebar { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  .presets-card { flex: 1; min-height: 0; }
+  .preset-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; flex: 1; padding-right: 2px; }
+  .preset-item {
+    display: flex; align-items: center; gap: 9px;
+    padding: 9px 11px; border-radius: 12px;
+    background: transparent; border: 1px solid transparent;
+    color: #9e9ea9; font-size: 12.5px; font-weight: 500;
+    cursor: pointer; transition: all .15s ease; text-align: left; width: 100%;
+  }
+  .preset-item:hover { background: rgba(255,255,255,0.045); color: #ececf2; }
+  .preset-item.active {
+    background: linear-gradient(180deg, #4b4b53 0%, #242429 58%, #1d1d22 100%);
+    border-color: rgba(255,255,255,0.22);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.34), 0 6px 18px rgba(0,0,0,0.65);
+    color: #ffffff; font-weight: 600;
+  }
+  .preset-item .p-dot { margin-left: auto; width: 5.5px; height: 5.5px; border-radius: 50%; background: transparent; flex-shrink: 0; }
+  .preset-item.active .p-dot { background: #fff; box-shadow: 0 0 8px rgba(255,255,255,0.9); }
+  .preset-item .p-del { margin-left: auto; opacity: 0; font-size: 13px; color: #b4b4be; background: none; border: none; cursor: pointer; padding: 0 2px; }
+  .preset-item:hover .p-del { opacity: 0.7; }
+  .preset-item .p-del:hover { opacity: 1; color: #fff; }
+  .add-preset-btn {
+    margin-top: 8px; display: flex; align-items: center; gap: 8px;
+    padding: 8px 11px; border-radius: 12px;
+    background: rgba(255,255,255,0.03); border: 1px dashed rgba(255,255,255,0.12);
+    color: #9e9ea9; font-size: 12px; cursor: pointer; transition: all .15s;
+  }
+  .add-preset-btn:hover { background: rgba(255,255,255,0.07); border-color: rgba(255,255,255,0.28); color: #fff; }
+
+  /* Master Engine */
+  .power-card { padding: 13px; gap: 9px; flex-shrink: 0; }
+  .power-btn {
+    width: 100%; height: 44px; border-radius: 14px;
+    border: 1px solid rgba(255,255,255,0.14);
+    background: linear-gradient(180deg, #1f1f25 0%, #101014 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 8px 20px rgba(0,0,0,0.65);
+    color: #e8e8ef; font-size: 12.5px; font-weight: 700; letter-spacing: 0.7px;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    cursor: pointer; transition: all .18s ease;
+  }
+  .power-btn:hover { background: linear-gradient(180deg, #2b2b33 0%, #16161c 100%); border-color: rgba(255,255,255,0.26); }
+  .power-btn.on {
+    background: linear-gradient(180deg, #f8f8fb 0%, #c8c8d0 100%);
+    border-color: #ffffff;
+    box-shadow: inset 0 1px 0 #fff, 0 0 24px rgba(255,255,255,0.22), 0 8px 20px rgba(0,0,0,0.7);
+    color: #09090c;
+  }
+  .mini-toggle-row { display: flex; align-items: center; justify-content: space-between; font-size: 11.2px; color: #b6b6c2; padding: 0 2px; }
+
+  .hw-switch {
+    position: relative; width: 36px; height: 20px; border-radius: 99px;
+    background: #070709; border: 1px solid rgba(255,255,255,0.12);
+    box-shadow: inset 0 2px 5px rgba(0,0,0,0.9);
+    cursor: pointer; transition: all .18s ease; flex-shrink: 0;
+  }
+  .hw-switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: linear-gradient(180deg, #6b6b74 0%, #3a3a42 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 2px 4px rgba(0,0,0,0.8);
+    transition: transform .18s cubic-bezier(.3,.9,.4,1), background .18s;
+  }
+  .hw-switch.on {
+    background: linear-gradient(180deg, #32323a 0%, #1d1d22 100%);
+    border-color: rgba(255,255,255,0.36);
+    box-shadow: inset 0 1px 3px rgba(0,0,0,0.5), 0 0 10px rgba(255,255,255,0.10);
+  }
+  .hw-switch.on::after {
+    transform: translateX(16px);
+    background: linear-gradient(180deg, #ffffff 0%, #cfcfd6 100%);
+    box-shadow: 0 0 10px rgba(255,255,255,0.75);
+  }
+
+  /* Right Deck */
+  .deck {
+    display: grid;
+    grid-template-rows: 1.02fr 1.08fr 0.72fr;
+    gap: 12px; min-height: 0;
+  }
+  .row-1 { display: grid; grid-template-columns: 1.08fr 0.92fr; gap: 12px; min-height: 0; }
+  .row-2 { display: grid; grid-template-columns: 0.56fr 1.44fr; gap: 12px; min-height: 0; }
+  .row-3 { display: grid; grid-template-columns: 1.04fr 1.04fr 0.92fr; gap: 12px; min-height: 0; }
+
+  .sel-pill {
+    appearance: none; -webkit-appearance: none;
+    height: 25px; padding: 0 22px 0 10px; border-radius: 99px;
+    background: linear-gradient(180deg, #1b1b21 0%, #0d0d11 100%);
+    border: 1px solid rgba(255,255,255,0.11);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.08);
+    color: #dcdce4; font-size: 11px; font-weight: 500;
+    cursor: pointer; outline: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 7px center;
+  }
+  .sel-pill option { background: #101014; color: #f0f0f5; }
+
+  /* ===== Rotary Knobs ===== */
+  .knobs-hero {
+    flex: 1; display: flex; align-items: flex-end; justify-content: space-around;
+    gap: 8px; padding: 2px 4px 6px;
+  }
+  .knob-wrap { display: flex; flex-direction: column; align-items: center; gap: 5px; cursor: ns-resize; }
+  .knob-wrap .k-label-top { font-size: 10.5px; color: var(--muted); font-weight: 500; }
+  .knob-wrap .k-label-bot { font-size: 11.2px; color: #d6d6de; font-weight: 500; }
+  .knob-wrap .k-val-bot { font-size: 10.8px; color: #f3f3f8; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: -2px; }
+  .knob-svg { overflow: visible; display: block; filter: drop-shadow(0 8px 14px rgba(0,0,0,0.75)); }
+  .knob-wrap:hover .knob-cap { filter: brightness(1.13); }
+
+  /* ===== EQ Canvas ===== */
+  .eq-wrap {
+    position: relative; flex: 1; min-height: 0;
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgba(0,0,0,0.38) 0%, rgba(0,0,0,0.18) 100%);
+    border: 1px solid rgba(255,255,255,0.04); overflow: hidden;
+  }
+  #eqCanvas { width: 100%; height: 100%; display: block; cursor: pointer; }
+
+  /* ===== Input / Output ===== */
+  .io-body { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 0; }
+  .vu-col { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 42px; flex-shrink: 0; height: 100%; justify-content: center; }
+  .vu-track {
+    width: 20px; flex: 1; max-height: 118px; min-height: 68px; border-radius: 99px;
+    background: #060608; border: 1px solid rgba(255,255,255,0.10);
+    box-shadow: inset 0 2px 8px rgba(0,0,0,0.95);
+    padding: 6px 4px; display: flex; flex-direction: column-reverse; justify-content: space-between; gap: 2px;
+  }
+  .vu-seg { width: 100%; flex: 1; border-radius: 2px; background: rgba(255,255,255,0.07); transition: background .06s linear; }
+  .vu-seg.lit { background: #e6e6ed; box-shadow: 0 0 6px rgba(255,255,255,0.55); }
+  .vu-seg.hot { background: #ffffff; box-shadow: 0 0 9px rgba(255,255,255,0.95); }
+  .vu-db { font-size: 9.8px; color: #b8b8c4; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .flow-center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-width: 0; }
+  .wave-capsule {
+    width: 100%; max-width: 112px; height: 74px; border-radius: 16px;
+    background: radial-gradient(circle at 50% 45%, #23232a 0%, #0b0b0e 78%);
+    border: 1px solid rgba(255,255,255,0.12);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 8px 22px rgba(0,0,0,0.8);
+    padding: 8px 9px; display: flex; align-items: center; justify-content: center;
+  }
+  #waveCapCanvas { width: 100%; height: 100%; display: block; }
+  .rec-mini-btn {
+    height: 23px; padding: 0 10px; border-radius: 99px;
+    background: linear-gradient(180deg, #1a1a20 0%, #0d0d10 100%);
+    border: 1px solid rgba(255,255,255,0.09); color: #b8b8c4; font-size: 10.5px; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+  }
+  .rec-mini-btn.rec { background: linear-gradient(180deg, #efefef 0%, #c8c8d0 100%); color: #08080a; border-color: #fff; font-weight: 600; }
+  .rec-dot { width: 5.5px; height: 5.5px; border-radius: 50%; background: currentColor; }
+
+  /* ===== 5-Voice Editorial B&W Portrait Deck ===== */
+  .voices-grid {
+    flex: 1; display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px; min-height: 0; align-items: stretch;
+    padding-top: 9px;
+  }
+  .voice-card {
+    position: relative;
+    border-radius: 16px;
+    background: linear-gradient(180deg, #131317 0%, #0a0a0d 100%);
+    border: 1px solid rgba(255,255,255,0.07);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 8px 18px rgba(0,0,0,0.65);
+    padding: 11px 9px 9px;
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    text-align: center; cursor: pointer; transition: all .18s ease;
+    min-width: 0;
+  }
+  .voice-card:hover { border-color: rgba(255,255,255,0.24); transform: translateY(-1px); }
+  .voice-card.active {
+    border: 1.5px solid rgba(255,255,255,0.88);
+    background: linear-gradient(180deg, #1b1b22 0%, #0c0c10 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 0 22px rgba(255,255,255,0.13), 0 10px 24px rgba(0,0,0,0.8);
+  }
+  .voice-card.remote { opacity: 0.72; border-style: dashed; border-color: rgba(255,255,255,0.18); }
+  .voice-card.remote:hover { opacity: 1; }
+  .v-badge {
+    position: absolute; top: -1px; left: 50%; transform: translate(-50%, -50%);
+    display: none; align-items: center; gap: 4px;
+    height: 18px; padding: 0 8px; border-radius: 99px;
+    background: linear-gradient(180deg, #ffffff 0%, #d4d4dc 100%);
+    color: #09090c; font-size: 9.5px; font-weight: 700; white-space: nowrap;
+    box-shadow: 0 2px 10px rgba(255,255,255,0.35); z-index: 3;
+  }
+  .voice-card.active .v-badge { display: inline-flex; }
+  .v-del {
+    position: absolute; top: 6px; right: 6px; width: 18px; height: 18px; border-radius: 50%;
+    background: rgba(0,0,0,0.65); border: 1px solid rgba(255,255,255,0.14);
+    color: #b4b4be; font-size: 11px; line-height: 1;
+    display: none; align-items: center; justify-content: center; cursor: pointer; z-index: 3;
+  }
+  .voice-card:not(.active):not(.remote):hover .v-del { display: inline-flex; }
+  .v-del:hover { color: #fff; background: rgba(255,255,255,0.18); }
+
+  .v-photo-ring {
+    width: 78px; height: 78px; border-radius: 50%; padding: 2.5px; flex-shrink: 0;
+    background: linear-gradient(145deg, rgba(255,255,255,0.22), rgba(255,255,255,0.04));
+    box-shadow: 0 8px 20px rgba(0,0,0,0.85);
+    margin-top: 4px; position: relative;
+  }
+  .voice-card.active .v-photo-ring {
+    background: linear-gradient(145deg, #ffffff, rgba(255,255,255,0.35));
+    box-shadow: 0 0 18px rgba(255,255,255,0.26), 0 8px 20px rgba(0,0,0,0.85);
+  }
+  .v-photo {
+    width: 100%; height: 100%; border-radius: 50%; object-fit: cover;
+    display: block; background: #0a0a0d;
+    filter: grayscale(100%) contrast(1.06);
+  }
+  .voice-card.remote .v-photo { filter: grayscale(100%) brightness(0.6); }
+
+  .v-name { font-size: 12.8px; font-weight: 600; color: #f6f6fa; margin-top: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .v-role { font-size: 10.2px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .v-tag { font-size: 9.5px; color: #7e7e8a; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .v-wave { height: 22px; width: 100%; margin-top: 5px; display: flex; align-items: center; gap: 2px; padding: 0 4px; }
+  .v-wave i { flex: 1; display: block; border-radius: 2px; background: rgba(255,255,255,0.20); }
+  .voice-card.active .v-wave i { background: linear-gradient(180deg, #ffffff 0%, #8d8d99 100%); box-shadow: 0 0 5px rgba(255,255,255,0.25); }
+  .v-dl-btn {
+    margin-top: 6px; width: 100%; height: 24px; border-radius: 99px;
+    background: linear-gradient(180deg, #2b2b34 0%, #15151a 100%);
+    border: 1px solid rgba(255,255,255,0.18); color: #f0f0f6; font-size: 10.5px; font-weight: 600;
+    cursor: pointer;
+  }
+  .v-dl-btn:hover { border-color: #fff; color: #fff; }
+  .v-dl-bar { width: 100%; height: 4px; border-radius: 99px; background: rgba(255,255,255,0.12); overflow: hidden; margin-top: 8px; }
+  .v-dl-bar > div { height: 100%; background: #fff; box-shadow: 0 0 8px #fff; transition: width .15s; }
+
+  /* ===== Bottom Row ===== */
+  .knobs-row { flex: 1; display: flex; align-items: center; justify-content: space-around; gap: 4px; }
+  .spec-wrap {
+    flex: 1; min-height: 0; border-radius: 12px;
+    background: #070709; border: 1px solid rgba(255,255,255,0.05);
+    box-shadow: inset 0 2px 8px rgba(0,0,0,0.85);
+    padding: 7px 10px; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  #specCanvas { width: 100%; flex: 1; min-height: 36px; display: block; }
+  .telem-strip {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 10.2px; color: var(--muted); font-variant-numeric: tabular-nums;
+    margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,0.06);
+  }
+  .telem-strip strong { color: #f0f0f6; font-weight: 600; }
+
+  /* ===== Error Toast ===== */
+  .err-toast {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    background: linear-gradient(180deg, #27272e 0%, #141418 100%);
+    border: 1px solid rgba(255,255,255,0.35);
+    box-shadow: 0 12px 30px rgba(0,0,0,0.85);
+    border-radius: 12px; padding: 9px 16px;
+    font-size: 12px; color: #fff; display: none; z-index: 90; max-width: 70%; text-align: center;
+  }
+
+  /* ===== Drawers & Modals ===== */
+  .drawer-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.68); backdrop-filter: blur(8px);
+    display: none; align-items: center; justify-content: flex-end;
+    padding: 56px 16px 16px; z-index: 50;
+  }
+  .drawer-backdrop.open { display: flex; }
+  .drawer {
+    width: 440px; max-width: 94vw; height: 100%; border-radius: 22px;
+    background: linear-gradient(180deg, #16161b 0%, #09090c 100%);
+    border: 1px solid rgba(255,255,255,0.12);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.14), 0 24px 60px rgba(0,0,0,0.9);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 15px 18px 12px; border-bottom: 1px solid rgba(255,255,255,0.07); }
+  .drawer-tabs { display: flex; gap: 6px; padding: 10px 18px 0; }
+  .d-tab {
+    flex: 1; height: 32px; border-radius: 10px;
+    background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07);
+    color: var(--muted); font-size: 12px; font-weight: 500; cursor: pointer;
+  }
+  .d-tab.active { background: linear-gradient(180deg, #43434c 0%, #24242a 100%); border-color: rgba(255,255,255,0.24); color: #fff; font-weight: 600; }
+  .drawer-body { flex: 1; overflow-y: auto; padding: 14px 18px 18px; display: flex; flex-direction: column; gap: 11px; }
+  .d-group {
+    background: rgba(0,0,0,0.34); border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 9px;
+  }
+  .d-label { font-size: 11px; color: var(--muted); margin-bottom: 2px; display: block; }
+  .d-select, .d-input {
+    width: 100%; height: 32px; border-radius: 9px; padding: 0 10px;
+    background: #0a0a0d; border: 1px solid rgba(255,255,255,0.10);
+    color: #f0f0f5; font-size: 12px; outline: none;
+  }
+  .d-btn-row { display: flex; gap: 8px; }
+  .d-btn {
+    flex: 1; height: 34px; border-radius: 10px;
+    background: linear-gradient(180deg, #25252c 0%, #141418 100%);
+    border: 1px solid rgba(255,255,255,0.12); color: #ececf4; font-size: 12px; font-weight: 500; cursor: pointer;
+  }
+  .d-btn:hover { border-color: rgba(255,255,255,0.32); color: #fff; }
+  .d-btn.primary { background: linear-gradient(180deg, #f7f7fa 0%, #c8c8d0 100%); border-color: #fff; color: #08080a; font-weight: 700; }
+  .d-hint { font-size: 11px; color: #8c8c98; line-height: 1.45; }
+  .d-range-row { display: flex; align-items: center; gap: 10px; }
+  .d-range { flex: 1; -webkit-appearance: none; height: 4px; border-radius: 99px; background: rgba(255,255,255,0.14); outline: none; }
+  .d-range::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px rgba(255,255,255,0.6); cursor: pointer; }
+
+  .modal-back {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.74); backdrop-filter: blur(8px);
+    display: none; align-items: center; justify-content: center; z-index: 70;
+  }
+  .modal-back.open { display: flex; }
+  .modal-box {
+    width: 390px; max-width: 92vw; border-radius: 20px; padding: 20px;
+    background: linear-gradient(180deg, #17171d 0%, #0b0b0e 100%);
+    border: 1px solid rgba(255,255,255,0.14);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.15), 0 24px 60px rgba(0,0,0,0.9);
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .upd-prog { width: 100%; height: 6px; border-radius: 99px; background: rgba(255,255,255,0.1); overflow: hidden; display: none; }
+  .upd-prog.show { display: block; }
+  .upd-prog > div { height: 100%; width: 0; background: #fff; box-shadow: 0 0 10px #fff; transition: width .15s; }
+  .upd-log { background: rgba(0,0,0,0.38); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 10px 12px; font-size: 11.5px; color: #c4c4d0; line-height: 1.48; white-space: pre-wrap; max-height: 150px; overflow-y: auto; }
+
+  /* ===== Compact Mini-Mode ===== */
+  body.compact .app { padding: 8px; gap: 8px; }
+  body.compact .titlebar { height: 34px; flex: 0 0 34px; padding: 0 2px; }
+  body.compact .status-pill, body.compact .ver-pill, body.compact .tb-full-only { display: none !important; }
+  body.compact .workspace { display: none; }
+  .compact-panel { display: none; flex: 1; flex-direction: column; gap: 8px; padding: 11px; }
+  body.compact .compact-panel { display: flex; }
+  .cp-voices { display: flex; gap: 6px; overflow-x: auto; }
+  .cp-vbtn {
+    flex: 1; min-width: 62px; height: 42px; border-radius: 11px; padding: 0 6px;
+    background: linear-gradient(180deg, #15151a 0%, #0b0b0e 100%);
+    border: 1px solid rgba(255,255,255,0.09); color: #b8b8c4;
+    font-size: 11px; font-weight: 600; cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .cp-vbtn.active { border-color: rgba(255,255,255,0.82); color: #fff; box-shadow: 0 0 14px rgba(255,255,255,0.16); }
+  .cp-bottom { display: flex; align-items: center; gap: 8px; }
+  .cp-db { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ===== Titlebar ===== -->
+  <header class="titlebar">
+    <div class="tb-drag" id="dragBar">
+      <img class="logo-img" src="assets/logo_6m.png" alt="6m" />
+      <span class="brand-name">6m changer</span>
+      <span class="ver-pill" id="verPill">v1.0.0</span>
+      <div class="status-pill">
+        <span class="status-dot" id="statusDot"></span>
+        <span id="statusText">Загрузка моделей...</span>
+      </div>
+    </div>
+
+    <div class="tb-actions">
+      <button class="pill-btn tb-full-only" id="btnTest4s" title="Записать 4 сек и сразу прослушать">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg>
+        <span id="btnTestLbl">Тест 4с</span>
+      </button>
+      <button class="pill-btn tb-full-only" id="btnUpdates" title="Проверить обновления и докачать голоса">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Обновления
+        <span class="upd-badge-dot" id="updDot"></span>
+      </button>
+      <button class="pill-btn tb-full-only" id="btnSettings">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/></svg>
+        Аудио & GPU
+      </button>
+      <button class="pill-btn" id="btnCompact">Мини</button>
+      <div class="win-sep"></div>
+      <button class="win-btn tb-full-only" id="btnTray" title="Свернуть в трей">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v11M7 11l5 5 5-5M5 20h14"/></svg>
+      </button>
+      <button class="win-btn" id="btnMin" title="Свернуть">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 12h12"/></svg>
+      </button>
+      <button class="win-btn tb-full-only" id="btnMax" title="Развернуть">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>
+      </button>
+      <button class="win-btn close" id="btnClose" title="Закрыть">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ===== Workspace ===== -->
+  <main class="workspace">
+    <aside class="sidebar">
+      <section class="card presets-card">
+        <div class="card-head">
+          <span class="card-title">Пресеты</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#6c6c78" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h6"/></svg>
+        </div>
+        <div class="preset-list" id="presetList"></div>
+        <button class="add-preset-btn" id="btnNewPreset">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          Новый пресет...
+        </button>
+      </section>
+
+      <section class="card power-card">
+        <button class="power-btn" id="btnPower">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 2v9M18.36 5.64a9 9 0 1 1-12.73 0"/></svg>
+          <span id="btnPowerLbl">ВКЛЮЧИТЬ</span>
+        </button>
+        <div class="mini-toggle-row">
+          <span>Преобразование</span>
+          <div class="hw-switch on" id="swConv"></div>
+        </div>
+        <div class="mini-toggle-row">
+          <span>Монитор наушников</span>
+          <div class="hw-switch" id="swMon"></div>
+        </div>
+        <div class="mini-toggle-row">
+          <span>Тёплый мик. 14.5кГц</span>
+          <div class="hw-switch on" id="swWarm"></div>
+        </div>
+      </section>
+    </aside>
+
+    <div class="deck">
+      <!-- Row 1: Voice Changer + EQ -->
+      <div class="row-1">
+        <section class="card">
+          <div class="card-head">
+            <span class="card-title">Преобразователь голоса</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button class="pill-btn" id="btnCalib" style="height:25px;padding:0 10px;font-size:10.5px;" title="Измерит ваш базовый тон и подберёт идеальный сдвиг под каждую девушку">Авто-тон</button>
+              <select class="sel-pill" id="selPitchEngine">
+                <option value="0">● FCPE Быстрый</option>
+                <option value="2">YIN Лёгкий</option>
+                <option value="1">RMVPE (опц.)</option>
+              </select>
+            </div>
+          </div>
+          <div class="knobs-hero" id="heroKnobs"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <span class="card-title">Эквалайзер (EQ)</span>
+            <select class="sel-pill" id="selEqPreset">
+              <option value="custom">Свой</option>
+              <option value="natural">Натуральный</option>
+              <option value="bright">Яркий</option>
+              <option value="soft">Мягкий</option>
+              <option value="flat">Ровный</option>
+            </select>
+          </div>
+          <div class="eq-wrap"><canvas id="eqCanvas"></canvas></div>
+        </section>
+      </div>
+
+      <!-- Row 2: Compact I/O + 5 Editorial B&W Voice Cards -->
+      <div class="row-2">
+        <section class="card">
+          <div class="card-head">
+            <span class="card-title">Вход / Выход</span>
+            <button class="rec-mini-btn" id="btnRec"><span class="rec-dot"></span><span id="btnRecLbl">Запись</span></button>
+          </div>
+          <div class="io-body">
+            <div class="vu-col">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#9b9ba6" stroke-width="2" stroke-linecap="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+              <div class="vu-track" id="vuIn"></div>
+              <span class="vu-db" id="dbIn">-∞</span>
+            </div>
+            <div class="flow-center">
+              <div class="wave-capsule"><canvas id="waveCapCanvas"></canvas></div>
+              <span class="card-sub" id="testHint" style="text-align:center;">«Тест 4с» — прослушать</span>
+            </div>
+            <div class="vu-col">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#9b9ba6" stroke-width="2" stroke-linecap="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+              <div class="vu-track" id="vuOut"></div>
+              <span class="vu-db" id="dbOut">-∞</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <span class="card-title">Профили голоса <span class="card-sub" id="voiceCountLbl" style="margin-left:4px;"></span></span>
+            <div style="display:flex;gap:6px;">
+              <button class="pill-btn" id="btnCheckVoices" style="height:23px;padding:0 9px;font-size:10.5px;">Каталог</button>
+              <button class="pill-btn" id="btnRefreshVoices" style="height:23px;padding:0 9px;font-size:10.5px;">Обновить</button>
+            </div>
+          </div>
+          <div class="voices-grid" id="voicesGrid"></div>
+        </section>
+      </div>
+
+      <!-- Row 3: GTCRN + Dynamics + Spectrum -->
+      <div class="row-3">
+        <section class="card">
+          <div class="card-head">
+            <span class="card-title">Шумодав GTCRN</span>
+            <div class="hw-switch on" id="swGtcrn"></div>
+          </div>
+          <div class="knobs-row" id="gtcrnKnobs"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <span class="card-title">Динамика & Лимитер</span>
+            <div class="hw-switch on" id="swLimiter"></div>
+          </div>
+          <div class="knobs-row" id="dynKnobs"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <span class="card-title">Спектр & Статус</span>
+            <button class="pill-btn" id="btnOpenWav" style="height:23px;padding:0 10px;font-size:10.5px;">WAV Файл</button>
+          </div>
+          <div class="spec-wrap">
+            <canvas id="specCanvas"></canvas>
+            <div class="telem-strip">
+              <span>ИИ <strong id="tInf">—</strong></span>
+              <span>FCPE <strong id="tF0">—</strong></span>
+              <span>GTCRN <strong id="tGt">—</strong></span>
+              <span>Чанк <strong id="tCh">240</strong>мс</span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <!-- ===== Compact Mini-Mode ===== -->
+  <div class="compact-panel card">
+    <div class="cp-voices" id="cpVoices"></div>
+    <div class="cp-bottom">
+      <button class="power-btn" id="cpPower" style="height:34px;flex:1;font-size:11.5px;">ВКЛЮЧИТЬ</button>
+      <div class="hw-switch on" id="cpSwConv"></div>
+      <span class="cp-db" id="cpLatency">— мс</span>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Settings & WAV Drawer ===== -->
+<div class="drawer-backdrop" id="drawerBack">
+  <div class="drawer">
+    <div class="drawer-head">
+      <span class="card-title" style="font-size:15px;">Настройки 6m changer</span>
+      <button class="win-btn" id="btnCloseDrawer"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="drawer-tabs">
+      <button class="d-tab active" data-tab="audio">Аудио & Discord</button>
+      <button class="d-tab" data-tab="wav">Конвертер WAV</button>
+    </div>
+    <div class="drawer-body" id="tabAudio">
+      <div class="d-group">
+        <div><label class="d-label">Микрофон (вход)</label><select class="d-select" id="selMic"></select></div>
+        <div><label class="d-label">Выход (Discord / игры → CABLE Input)</label><select class="d-select" id="selOut"></select></div>
+        <div><label class="d-label">Наушники (монитор / тест 4с)</label><select class="d-select" id="selMon"></select></div>
+        <div><label class="d-label">Громкость монитора: <span id="lblMonVol">75%</span></label><input type="range" class="d-range" id="rngMonVol" min="0" max="150" value="75" style="width:100%;" /></div>
+        <div class="d-btn-row"><button class="d-btn" id="btnRefreshDevs">Обновить</button><button class="d-btn primary" id="btnApplyAudio">Применить</button></div>
+        <div class="d-hint" id="vbHint"></div>
+        <button class="d-btn" id="btnVbCable" style="display:none;">Скачать VB-Audio Virtual Cable</button>
+      </div>
+      <div class="d-group">
+        <div><label class="d-label">Вычислитель ИИ (Авто: DirectML GPU → откат CPU)</label>
+          <select class="d-select" id="selBackend"><option value="0">Авто (рекомендуется)</option><option value="1">DirectML (GPU)</option><option value="2">CPU</option></select>
+        </div>
+        <div><label class="d-label">Видеокарта DirectML</label><select class="d-select" id="selGpu"></select></div>
+        <button class="d-btn" id="btnReloadAi">Перезагрузить нейросети</button>
+      </div>
+      <div class="d-group">
+        <div class="d-range-row"><span class="d-label" style="width:120px;margin:0;">Сглаж. F0: <b id="lblF0Rad">3</b></span><input type="range" class="d-range" id="rngF0Rad" min="0" max="7" step="1" value="3" /></div>
+        <div class="d-range-row"><span class="d-label" style="width:120px;margin:0;">Чанк: <b id="lblChunk">240</b> мс</span><input type="range" class="d-range" id="rngChunk" min="160" max="480" step="16" value="240" /></div>
+        <div class="d-range-row"><span class="d-label" style="width:120px;margin:0;">Контекст: <b id="lblCtx">320</b> мс</span><input type="range" class="d-range" id="rngCtx" min="320" max="960" step="32" value="320" /></div>
+        <div class="d-range-row"><span class="d-label" style="width:120px;margin:0;">Кроссфейд: <b id="lblXfade">40</b> мс</span><input type="range" class="d-range" id="rngXfade" min="20" max="60" step="5" value="40" /></div>
+        <div class="d-range-row"><span class="d-label" style="width:120px;margin:0;">Вх. гейн: <b id="lblInG">0.0</b> дБ</span><input type="range" class="d-range" id="rngInG" min="-18" max="18" step="0.5" value="0" /></div>
+        <div class="d-range-row"><span class="d-label" style="width:120px;margin:0;">Вых. гейн: <b id="lblOutG">0.0</b> дБ</span><input type="range" class="d-range" id="rngOutG" min="-18" max="18" step="0.5" value="0" /></div>
+      </div>
+    </div>
+    <div class="drawer-body" id="tabWav" style="display:none;">
+      <div class="d-group">
+        <label class="d-label">Входной WAV файл</label>
+        <div class="d-btn-row"><input class="d-input" id="inpWavIn" readonly placeholder="Не выбран..." /><button class="d-btn" id="btnPickWavIn" style="flex:0 0 82px;">Выбрать</button></div>
+        <label class="d-label">Результат (WAV)</label>
+        <div class="d-btn-row"><input class="d-input" id="inpWavOut" readonly placeholder="Не выбран..." /><button class="d-btn" id="btnPickWavOut" style="flex:0 0 82px;">Сохранить</button></div>
+        <button class="d-btn primary" id="btnConvertWav">Конвертировать (GTCRN + RVC v2)</button>
+        <div class="d-hint" id="lblWavStatus">Выберите моно/стерео .wav файл для студийной конвертации.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Update Modal ===== -->
+<div class="modal-back" id="updateModal">
+  <div class="modal-box">
+    <div style="display:flex;align-items:center;justify-content:space-between;">
+      <span class="card-title" style="font-size:15px;">Обновление 6m changer</span>
+      <button class="win-btn" id="btnCloseUpd"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="d-hint" id="updMeta">GitHub: LoLuxe/6m_changer • Текущая: v1.0.0</div>
+    <div class="d-hint" id="updStatus" style="color:#f0f0f6;">Нажмите «Проверить» для поиска свежей версии.</div>
+    <div class="upd-log" id="updChangelog" style="display:none;"></div>
+    <div class="upd-prog" id="updProg"><div id="updProgFill"></div></div>
+    <div class="d-btn-row">
+      <button class="d-btn" id="btnUpdCheck">Проверить</button>
+      <button class="d-btn" id="btnOpenGh">GitHub</button>
+      <button class="d-btn primary" id="btnUpdInstall" style="display:none;">Обновить</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Save Preset Modal ===== -->
+<div class="modal-back" id="presetModal">
+  <div class="modal-box" style="width:340px;">
+    <span class="card-title" style="font-size:14px;">Сохранить пресет</span>
+    <input class="d-input" id="inpPresetName" placeholder="Название пресета..." maxlength="40" />
+    <div class="d-btn-row">
+      <button class="d-btn" id="btnCancelPreset">Отмена</button>
+      <button class="d-btn primary" id="btnConfirmPreset">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<div class="err-toast" id="errToast"></div>
+
+<script>
+(() => {
+  const send = (obj) => { try { window.chrome.webview.postMessage(obj); } catch (_) {} };
+
+  let state = {
+    appName: "6m changer", appVersion: "1.0.0", githubRepo: "LoLuxe/6m_changer",
+    voice: {
+      pitch_semitones: 12, formant_shift: 0, index_rate: 0.48, protect: 0.35, rms_mix_rate: 0.25,
+      f0_filter_radius: 3, warm_mic_filter: true,
+      pitch_method: 0, chunk_ms: 240, context_ms: 320, crossfade_ms: 40,
+      gtcrn_enabled: true, gtcrn_strength: 0.85, input_gain_db: 0, noise_gate_db: -50,
+      noise_suppress: true, output_gain_db: 0, eq_low_db: -1, eq_mid_db: 0.5, eq_air_db: 1.5,
+      deesser: 0.25, compressor: 0.25, limiter: true, dry_wet: 1.0
+    },
+    voices: [], remoteVoices: [], updateInfo: {}, dlState: {},
+    userBaseF0: 0, presets: [], inputs: [], outputs: [], gpus: [],
+    activeVoiceId: "", conversionEnabled: true, streaming: false, compact: false, recording: false
+  };
+  let telemetry = { waveIn: [], waveOut: [], spec: [], vuIn: -60, vuOut: -60, gtcrn: 0, inf: 0, lat: 0, f0Ms: 0, testState: 0, testMsg: "" };
+  let activePresetFile = "";
+
+  // ===== Tactile 3D Rotary Knobs =====
+  const knobRefs = {};
+  let uidCounter = 0;
+  function makeKnob(container, opts) {
+    const { key, label, size, min, max, step, def, fmt, topLabel = false, bigCenter = false } = opts;
+    const id = "k" + (++uidCounter);
+    const wrap = document.createElement("div");
+    wrap.className = "knob-wrap";
+    if (topLabel) {
+      const lt = document.createElement("span"); lt.className = "k-label-top"; lt.textContent = label; wrap.appendChild(lt);
+    }
+    const r = size * 0.40, cx = size / 2, cy = size / 2, startDeg = 135, sweepDeg = 270;
+    const polar = (deg, rad) => [cx + Math.cos(deg * Math.PI / 180) * rad, cy + Math.sin(deg * Math.PI / 180) * rad];
+    const arcPath = (d0, d1, rad) => {
+      if (Math.abs(d1 - d0) < 0.3) return "";
+      const [x0, y0] = polar(d0, rad), [x1, y1] = polar(d1, rad);
+      return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${rad.toFixed(2)} ${rad.toFixed(2)} 0 ${(d1 - d0) > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+    };
+    const tickCount = size >= 110 ? 17 : 13;
+    let ticksSvg = "";
+    for (let i = 0; i < tickCount; i++) {
+      const deg = startDeg + (sweepDeg * i) / (tickCount - 1);
+      const [x0, y0] = polar(deg, r + size * 0.055);
+      const [x1, y1] = polar(deg, r + size * (i % 4 === 0 ? 0.11 : 0.085));
+      ticksSvg += `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="rgba(255,255,255,${i%4===0?0.34:0.15})" stroke-width="${size>=110?1.3:1}" stroke-linecap="round"/>`;
+    }
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "knob-svg"); svg.setAttribute("width", size); svg.setAttribute("height", size);
+    svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
+    svg.innerHTML = `
+      <defs>
+        <radialGradient id="${id}cap" cx="38%" cy="28%" r="72%">
+          <stop offset="0%" stop-color="#2c2c34"/><stop offset="52%" stop-color="#111115"/><stop offset="100%" stop-color="#060608"/>
+        </radialGradient>
+        <filter id="${id}glow" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="${size>=110?3.4:2.2}" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+      ${ticksSvg}
+      <path d="${arcPath(startDeg, startDeg + sweepDeg, r)}" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="${size>=110?4.5:3.2}" stroke-linecap="round"/>
+      <path class="k-arc" fill="none" stroke="#ffffff" stroke-width="${size>=110?4.5:3.2}" stroke-linecap="round" filter="url(#${id}glow)"/>
+      <circle class="knob-cap" cx="${cx}" cy="${cy}" r="${(r - size*0.065).toFixed(2)}" fill="url(#${id}cap)" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
+      <circle class="k-dot" r="${size>=110?3.1:2.2}" fill="#ffffff" filter="url(#${id}glow)"/>
+      ${bigCenter ? `<text class="k-center" x="${cx}" y="${cy + size*0.055}" text-anchor="middle" fill="#f5f5fa" font-size="${Math.round(size*0.185)}" font-weight="600" style="font-variant-numeric:tabular-nums"></text>` : ""}
+    `;
+    wrap.appendChild(svg);
+    if (!topLabel) {
+      const bl = document.createElement("span"); bl.className = "k-label-bot"; bl.textContent = label; wrap.appendChild(bl);
+    }
+    let botVal = null;
+    if (!bigCenter) {
+      botVal = document.createElement("span"); botVal.className = "k-val-bot"; wrap.appendChild(botVal);
+    }
+    const arcEl = svg.querySelector(".k-arc"), dotEl = svg.querySelector(".k-dot"), cenEl = svg.querySelector(".k-center");
+    function setVisual(v) {
+      const c = Math.max(min, Math.min(max, v));
+      const curDeg = startDeg + sweepDeg * ((c - min) / (max - min));
+      arcEl.setAttribute("d", arcPath(startDeg, curDeg, r));
+      const [dx, dy] = polar(curDeg, r - size * 0.165);
+      dotEl.setAttribute("cx", dx.toFixed(2)); dotEl.setAttribute("cy", dy.toFixed(2));
+      const txt = fmt(c);
+      if (cenEl) cenEl.textContent = txt;
+      if (botVal) botVal.textContent = txt;
+    }
+    function applyValue(v) {
+      const c = Math.max(min, Math.min(max, Number((Math.round(v / step) * step).toFixed(4))));
+      state.voice[key] = c; setVisual(c); pushVoice();
+    }
+    let dragging = false, startY = 0, startVal = 0;
+    wrap.addEventListener("pointerdown", (e) => { dragging = true; startY = e.clientY; startVal = Number(state.voice[key] ?? def); wrap.setPointerCapture(e.pointerId); e.preventDefault(); });
+    wrap.addEventListener("pointermove", (e) => { if (!dragging) return; applyValue(startVal + ((startY - e.clientY) / (e.shiftKey ? 450 : 150)) * (max - min)); });
+    wrap.addEventListener("pointerup", () => { dragging = false; });
+    wrap.addEventListener("wheel", (e) => { e.preventDefault(); applyValue(Number(state.voice[key] ?? def) + (e.deltaY < 0 ? 1 : -1) * step * (e.shiftKey ? 1 : 2)); }, { passive: false });
+    wrap.addEventListener("dblclick", () => applyValue(def));
+    container.appendChild(wrap);
+    knobRefs[key] = setVisual;
+    setVisual(state.voice[key] ?? def);
+  }
+
+  let pushTimer = 0;
+  function pushVoice() { clearTimeout(pushTimer); pushTimer = setTimeout(() => send({ type: "update_voice_settings", voice: state.voice }), 16); }
+
+  const heroKnobs = document.getElementById("heroKnobs");
+  makeKnob(heroKnobs, { key: "pitch_semitones", label: "Тон (Pitch)", size: 134, min: -12, max: 24, step: 0.5, def: 12, bigCenter: true, fmt: v => (v > 0 ? "+" : "") + v.toFixed(1) });
+  makeKnob(heroKnobs, { key: "index_rate", label: "Тембр (Index)", size: 96, min: 0, max: 1, step: 0.01, def: 0.48, bigCenter: true, fmt: v => Math.round(v * 100) + "%" });
+  makeKnob(heroKnobs, { key: "formant_shift", label: "Форманта", size: 84, min: -3, max: 3, step: 0.1, def: 0, bigCenter: true, fmt: v => (v > 0 ? "+" : "") + v.toFixed(1) });
+
+  const gtKnobs = document.getElementById("gtcrnKnobs");
+  makeKnob(gtKnobs, { key: "gtcrn_strength", label: "Шумодав", size: 54, min: 0, max: 1, step: 0.01, def: 0.85, topLabel: true, fmt: v => Math.round(v * 100) + "%" });
+  makeKnob(gtKnobs, { key: "noise_gate_db", label: "Гейт", size: 54, min: -70, max: -10, step: 1, def: -50, topLabel: true, fmt: v => Math.round(v) + " дБ" });
+  makeKnob(gtKnobs, { key: "protect", label: "Защита", size: 54, min: 0, max: 0.5, step: 0.01, def: 0.35, topLabel: true, fmt: v => Math.round(v * 100) + "%" });
+
+  const dyKnobs = document.getElementById("dynKnobs");
+  makeKnob(dyKnobs, { key: "compressor", label: "Компресс.", size: 54, min: 0, max: 1, step: 0.01, def: 0.25, topLabel: true, fmt: v => Math.round(v * 100) + "%" });
+  makeKnob(dyKnobs, { key: "deesser", label: "Де-эссер", size: 54, min: 0, max: 1, step: 0.01, def: 0.25, topLabel: true, fmt: v => Math.round(v * 100) + "%" });
+  makeKnob(dyKnobs, { key: "rms_mix_rate", label: "Огибающая", size: 54, min: 0, max: 1, step: 0.01, def: 0.25, topLabel: true, fmt: v => Math.round(v * 100) + "%" });
+
+  // ===== VU Meters =====
+  const VU_SEGS = 18;
+  function buildVu(el) { el.innerHTML = ""; return Array.from({ length: VU_SEGS }, () => { const s = document.createElement("div"); s.className = "vu-seg"; el.appendChild(s); return s; }); }
+  const vuInSegs = buildVu(document.getElementById("vuIn"));
+  const vuOutSegs = buildVu(document.getElementById("vuOut"));
+  function updateVu(segs, db) {
+    const lit = Math.round(Math.max(0, Math.min(1, (db + 60) / 60)) * VU_SEGS);
+    segs.forEach((s, i) => s.className = i < lit ? (i >= VU_SEGS - 3 ? "vu-seg hot" : "vu-seg lit") : "vu-seg");
+  }
+
+  // ===== Canvases =====
+  function resizeCanvas(c) {
+    const dpr = window.devicePixelRatio || 1, rect = c.getBoundingClientRect();
+    const w = Math.max(10, Math.round(rect.width * dpr)), h = Math.max(10, Math.round(rect.height * dpr));
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    return { w, h, dpr };
+  }
+
+  const eqCanvas = document.getElementById("eqCanvas"), eqCtx = eqCanvas.getContext("2d");
+  const eqNodes = [{ key: "eq_low_db", fx: 0.23 }, { key: "eq_mid_db", fx: 0.54 }, { key: "eq_air_db", fx: 0.80 }];
+  let eqDragIdx = -1;
+  const dbToY = (db, pt, pb, h) => pt + ((12 - db) / 24) * (h - pt - pb);
+  const yToDb = (y, pt, pb, h) => Math.max(-12, Math.min(12, 12 - ((y - pt) / Math.max(1, h - pt - pb)) * 24));
+
+  function drawEq() {
+    const { w, h, dpr } = resizeCanvas(eqCanvas);
+    eqCtx.clearRect(0, 0, w, h);
+    const padL = 30 * dpr, padR = 12 * dpr, padT = 12 * dpr, padB = 20 * dpr;
+    const gw = w - padL - padR, gh = h - padT - padB;
+    eqCtx.font = `${9.5 * dpr}px "Segoe UI", sans-serif`;
+    eqCtx.textAlign = "right"; eqCtx.textBaseline = "middle";
+    for (const db of [12, 6, 0, -6, -12]) {
+      const y = dbToY(db, padT, padB, h);
+      eqCtx.strokeStyle = db === 0 ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.055)";
+      eqCtx.lineWidth = dpr; eqCtx.beginPath(); eqCtx.moveTo(padL, y); eqCtx.lineTo(w - padR, y); eqCtx.stroke();
+      eqCtx.fillStyle = "#6e6e7a"; eqCtx.fillText((db > 0 ? "+" : "") + db, padL - 5 * dpr, y);
+    }
+    eqCtx.textAlign = "center"; eqCtx.textBaseline = "top";
+    for (const [fx, txt] of [[0, "20"], [0.24, "100"], [0.50, "1k"], [0.78, "10k"], [1, "20k"]]) {
+      const x = padL + fx * gw;
+      eqCtx.strokeStyle = "rgba(255,255,255,0.045)"; eqCtx.beginPath(); eqCtx.moveTo(x, padT); eqCtx.lineTo(x, padT + gh); eqCtx.stroke();
+      eqCtx.fillStyle = "#6e6e7a"; eqCtx.fillText(txt, x, padT + gh + 4 * dpr);
+    }
+    const low = Number(state.voice.eq_low_db || 0), mid = Number(state.voice.eq_mid_db || 0), air = Number(state.voice.eq_air_db || 0);
+    const evalEq = (t) => Math.max(-12, Math.min(12, low / (1 + Math.exp((t - 0.29) * 14)) + mid * Math.exp(-Math.pow((t - 0.54) / 0.17, 2)) + air / (1 + Math.exp(-(t - 0.69) * 13))));
+    const pts = Array.from({ length: 81 }, (_, i) => [padL + (i / 80) * gw, dbToY(evalEq(i / 80), padT, padB, h)]);
+    const y0 = dbToY(0, padT, padB, h);
+    eqCtx.beginPath(); eqCtx.moveTo(pts[0][0], y0); pts.forEach(([x, y]) => eqCtx.lineTo(x, y)); eqCtx.lineTo(pts[pts.length - 1][0], y0); eqCtx.closePath();
+    const grad = eqCtx.createLinearGradient(0, padT, 0, padT + gh);
+    grad.addColorStop(0, "rgba(255,255,255,0.16)"); grad.addColorStop(1, "rgba(255,255,255,0.01)");
+    eqCtx.fillStyle = grad; eqCtx.fill();
+    eqCtx.save(); eqCtx.shadowColor = "rgba(255,255,255,0.75)"; eqCtx.shadowBlur = 8 * dpr;
+    eqCtx.strokeStyle = "#fff"; eqCtx.lineWidth = 2 * dpr; eqCtx.beginPath();
+    pts.forEach(([x, y], idx) => idx ? eqCtx.lineTo(x, y) : eqCtx.moveTo(x, y)); eqCtx.stroke(); eqCtx.restore();
+    eqNodes.forEach((n, idx) => {
+      const x = padL + n.fx * gw, y = dbToY(Number(state.voice[n.key] || 0), padT, padB, h);
+      eqCtx.save(); eqCtx.shadowColor = "#fff"; eqCtx.shadowBlur = (eqDragIdx === idx ? 16 : 10) * dpr;
+      eqCtx.fillStyle = "#fff"; eqCtx.beginPath(); eqCtx.arc(x, y, (eqDragIdx === idx ? 5.8 : 4.4) * dpr, 0, Math.PI * 2); eqCtx.fill(); eqCtx.restore();
+    });
+  }
+  eqCanvas.addEventListener("pointerdown", (e) => {
+    const rect = eqCanvas.getBoundingClientRect(), x = e.clientX - rect.left, y = e.clientY - rect.top;
+    const gw = rect.width - 42;
+    let best = -1, bd = 999;
+    eqNodes.forEach((n, i) => { const d = Math.hypot(x - (30 + n.fx * gw), y - dbToY(Number(state.voice[n.key] || 0), 12, 20, rect.height)); if (d < bd) { bd = d; best = i; } });
+    if (best >= 0 && bd < 52) { eqDragIdx = best; eqCanvas.setPointerCapture(e.pointerId); state.voice[eqNodes[best].key] = Number(yToDb(y, 12, 20, rect.height).toFixed(1)); document.getElementById("selEqPreset").value = "custom"; drawEq(); pushVoice(); }
+  });
+  eqCanvas.addEventListener("pointermove", (e) => { if (eqDragIdx < 0) return; const rect = eqCanvas.getBoundingClientRect(); state.voice[eqNodes[eqDragIdx].key] = Number(yToDb(e.clientY - rect.top, 12, 20, rect.height).toFixed(1)); drawEq(); pushVoice(); });
+  eqCanvas.addEventListener("pointerup", () => { eqDragIdx = -1; drawEq(); });
+  document.getElementById("selEqPreset").addEventListener("change", (e) => {
+    const p = { natural: [-1, 0.5, 1.5], bright: [-2.5, 1.5, 4], soft: [-1, -0.5, 2.5], flat: [0, 0, 0] }[e.target.value];
+    if (!p) return;
+    [state.voice.eq_low_db, state.voice.eq_mid_db, state.voice.eq_air_db] = p; drawEq(); pushVoice();
+  });
+
+  const waveCap = document.getElementById("waveCapCanvas"), wCtx = waveCap.getContext("2d");
+  const specCap = document.getElementById("specCanvas"), sCtx = specCap.getContext("2d");
+  function drawWaveCapsule() {
+    const { w, h, dpr } = resizeCanvas(waveCap); wCtx.clearRect(0, 0, w, h);
+    const bars = 19, data = telemetry.waveOut || [], mid = h / 2, gap = w / bars, bw = Math.max(2 * dpr, gap * 0.48);
+    for (let i = 0; i < bars; i++) {
+      const val = data.length ? Math.abs(data[Math.floor((i / bars) * data.length)] || 0) : 0;
+      const amp = Math.max(0.08, Math.min(1, val * 1.65)) * Math.sin((i / (bars - 1)) * Math.PI) * (h * 0.46);
+      wCtx.fillStyle = val > 0.04 ? "rgba(255,255,255,0.92)" : "rgba(255,255,255,0.28)";
+      wCtx.beginPath(); wCtx.roundRect(i * gap + (gap - bw) / 2, mid - amp, bw, amp * 2, bw / 2); wCtx.fill();
+    }
+  }
+  function drawSpectrum() {
+    const { w, h, dpr } = resizeCanvas(specCap); sCtx.clearRect(0, 0, w, h);
+    const sp = telemetry.spec || [], bars = 24, gap = w / bars, bw = Math.max(2.5 * dpr, gap * 0.56);
+    for (let i = 0; i < bars; i++) {
+      const v = sp.length ? Math.max(0.06, Math.min(1, sp[Math.floor((i / bars) * sp.length)] || 0)) : 0.08;
+      const bh = v * (h - 4 * dpr);
+      const grad = sCtx.createLinearGradient(0, h - bh, 0, h);
+      grad.addColorStop(0, "rgba(255,255,255,0.95)"); grad.addColorStop(0.55, "rgba(185,185,198,0.55)"); grad.addColorStop(1, "rgba(85,85,95,0.18)");
+      sCtx.fillStyle = grad; sCtx.beginPath(); sCtx.roundRect(i * gap + (gap - bw) / 2, h - bh, bw, bh, 2 * dpr); sCtx.fill();
+    }
+  }
+
+  // ===== 5 Editorial B&W Portrait Voice Cards =====
+  function miniWavePattern(seed) {
+    return Array.from({ length: 22 }, (_, i) => {
+      const t = i / 21;
+      return Math.round(16 + Math.abs(Math.sin(t * (13 + seed * 4) + seed * 1.2)) * Math.sin(t * Math.PI) * 82);
+    });
+  }
+  function fallbackAvatarFor(id) {
+    const map = {
+      "01_evelina_live": "assets/avatar_01_evelina.png",
+      "02_dasha_soft": "assets/avatar_02_dasha.png",
+      "03_polina_tender": "assets/avatar_03_polina.png",
+      "04_olyasha_natural": "assets/avatar_04_olyasha.png",
+      "05_eva_playful": "assets/avatar_05_eva.png"
+    };
+    return map[id] || "assets/avatar_01_evelina.png";
+  }
+
+  function renderVoices() {
+    const grid = document.getElementById("voicesGrid");
+    const cp = document.getElementById("cpVoices");
+    grid.innerHTML = ""; cp.innerHTML = "";
+    const installed = state.voices || [];
+    const remote = state.remoteVoices || [];
+    const all = [...installed, ...remote];
+    document.getElementById("voiceCountLbl").textContent = `${installed.length} / ${all.length}`;
+
+    all.forEach((v, idx) => {
+      const isInst = v.installed !== false;
+      const active = isInst && v.id === state.activeVoiceId;
+      const parts = (v.name || v.id).split("—");
+      const shortName = parts[0].trim();
+      const role = parts[1] ? parts[1].trim() : "RVC v2 RU";
+      const avatarSrc = v.avatar || fallbackAvatarFor(v.id);
+      const isDl = state.dlState && state.dlState.voiceId === v.id;
+
+      const card = document.createElement("div");
+      card.className = "voice-card" + (active ? " active" : "") + (!isInst ? " remote" : "");
+      const bars = miniWavePattern(idx + 1).map(p => `<i style="height:${p}%"></i>`).join("");
+
+      card.innerHTML = `
+        <div class="v-badge"><span style="width:4.5px;height:4.5px;border-radius:50%;background:#09090c;"></span>Активен</div>
+        ${isInst && !active && installed.length > 1 ? `<button class="v-del" title="Удалить голос с диска">×</button>` : ""}
+        <div class="v-photo-ring"><img class="v-photo" src="${avatarSrc}" alt="${shortName}" /></div>
+        <div class="v-name">${shortName}</div>
+        <div class="v-role">${role}</div>
+        <div class="v-tag">${(v.sampleRate || 40000) / 1000} кГц • ${Math.round(v.targetF0 || 225)} Гц</div>
+        ${isInst
+          ? `<div class="v-wave">${bars}</div>`
+          : (isDl
+              ? `<div class="v-dl-bar"><div style="width:${Math.round(state.dlState.pct || 0)}%"></div></div><div class="v-tag">${Math.round(state.dlState.pct || 0)}%</div>`
+              : `<button class="v-dl-btn">Скачать (${(v.sizeMb || 150).toFixed(0)} МБ)</button>`)}
+      `;
+
+      const delBtn = card.querySelector(".v-del");
+      if (delBtn) delBtn.addEventListener("click", (e) => { e.stopPropagation(); send({ type: "delete_voice", id: v.id }); });
+      const dlBtn = card.querySelector(".v-dl-btn");
+      if (dlBtn) dlBtn.addEventListener("click", (e) => { e.stopPropagation(); send({ type: "download_voice", id: v.id }); });
+      if (isInst) card.addEventListener("click", () => send({ type: "set_voice", id: v.id }));
+      grid.appendChild(card);
+
+      if (isInst) {
+        const b = document.createElement("button");
+        b.className = "cp-vbtn" + (active ? " active" : "");
+        b.textContent = shortName;
+        b.addEventListener("click", () => send({ type: "set_voice", id: v.id }));
+        cp.appendChild(b);
+      }
+    });
+  }
+
+  // ===== Presets =====
+  const presetIcons = [
+    `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.9 6.2L22 9.2l-5 4.8 1.2 6.8L12 17.5 5.8 20.8 7 14 2 9.2l7.1-1L12 2Z"/></svg>`,
+    `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>`,
+    `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8Z"/></svg>`
+  ];
+  function renderPresets() {
+    const el = document.getElementById("presetList"); el.innerHTML = "";
+    const list = state.presets || [];
+    if (!activePresetFile && list.length) activePresetFile = list[0].filename;
+    list.forEach((p, i) => {
+      const btn = document.createElement("button");
+      btn.className = "preset-item" + (p.filename === activePresetFile ? " active" : "");
+      const isUser = p.filename.startsWith("user_");
+      btn.innerHTML = `<span style="display:flex;opacity:${p.filename===activePresetFile?1:0.65}">${presetIcons[i % presetIcons.length]}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${p.name}</span>${isUser && p.filename !== activePresetFile ? `<span class="p-del">×</span>` : `<span class="p-dot"></span>`}`;
+      btn.addEventListener("click", (e) => {
+        if (e.target.classList.contains("p-del")) { send({ type: "delete_preset", filename: p.filename }); return; }
+        activePresetFile = p.filename; renderPresets(); send({ type: "apply_preset", filename: p.filename });
+      });
+      el.appendChild(btn);
+    });
+  }
+
+  function fillSelect(sel, items, curVal, defLabel) {
+    sel.innerHTML = "";
+    if (defLabel) { const o = document.createElement("option"); o.value = ""; o.textContent = defLabel; sel.appendChild(o); }
+    items.forEach(it => { const o = document.createElement("option"); o.value = it.value; o.textContent = it.label; if (String(it.value) === String(curVal)) o.selected = true; sel.appendChild(o); });
+  }
+
+  function applyState(d) {
+    state = d;
+    document.body.classList.toggle("compact", !!d.compact);
+    document.getElementById("btnCompact").textContent = d.compact ? "Полный" : "Мини";
+    document.getElementById("verPill").textContent = "v" + (d.appVersion || "1.0.0");
+
+    const live = !!d.streaming;
+    document.getElementById("statusDot").className = "status-dot" + (d.errorText ? " err" : (live ? " live" : ""));
+    document.getElementById("statusText").textContent = d.errorText ? "Ошибка" : (d.statusText || "Готово");
+
+    const pwr = document.getElementById("btnPower"), cpPwr = document.getElementById("cpPower");
+    pwr.classList.toggle("on", live); document.getElementById("btnPowerLbl").textContent = live ? "ОСТАНОВИТЬ" : "ВКЛЮЧИТЬ";
+    cpPwr.classList.toggle("on", live); cpPwr.textContent = live ? "ОСТАНОВИТЬ" : "ВКЛЮЧИТЬ";
+
+    document.getElementById("swConv").classList.toggle("on", !!d.conversionEnabled);
+    document.getElementById("cpSwConv").classList.toggle("on", !!d.conversionEnabled);
+    document.getElementById("swMon").classList.toggle("on", !!d.monitorEnabled);
+    document.getElementById("swWarm").classList.toggle("on", d.voice.warm_mic_filter !== false);
+    document.getElementById("swGtcrn").classList.toggle("on", !!d.voice.gtcrn_enabled);
+    document.getElementById("swLimiter").classList.toggle("on", !!d.voice.limiter);
+
+    document.getElementById("btnCalib").textContent = d.userBaseF0 > 10 ? `База: ${Math.round(d.userBaseF0)} Гц` : "Авто-тон";
+    document.getElementById("selPitchEngine").value = String(d.voice.pitch_method ?? 0);
+    document.getElementById("tCh").textContent = String(d.voice.chunk_ms ?? 240);
+
+    const recBtn = document.getElementById("btnRec");
+    recBtn.classList.toggle("rec", !!d.recording);
+    document.getElementById("btnRecLbl").textContent = d.recording ? "Стоп" : "Запись";
+
+    Object.entries(knobRefs).forEach(([k, fn]) => { if (d.voice[k] !== undefined) fn(Number(d.voice[k])); });
+    drawEq(); renderVoices(); renderPresets();
+
+    fillSelect(document.getElementById("selMic"), (d.inputs || []).map(x => ({ value: x.name, label: x.name })), d.inputDevice, "По умолчанию (Windows)");
+    fillSelect(document.getElementById("selOut"), (d.outputs || []).map(x => ({ value: x.name, label: (x.virtual ? "★ " : "") + x.name })), d.outputDevice, "По умолчанию (динамики)");
+    fillSelect(document.getElementById("selMon"), (d.outputs || []).map(x => ({ value: x.name, label: x.name })), d.monitorDevice, "По умолчанию (наушники)");
+    document.getElementById("rngMonVol").value = Math.round((d.monitorVolume ?? 0.75) * 100);
+    document.getElementById("lblMonVol").textContent = Math.round((d.monitorVolume ?? 0.75) * 100) + "%";
+
+    const vbHint = document.getElementById("vbHint"), vbBtn = document.getElementById("btnVbCable");
+    if (d.hasVirtualCable) { vbHint.textContent = `✓ Найден виртуальный кабель: ${d.virtualCableName}. В Discord выберите микрофон «CABLE Output».`; vbBtn.style.display = "none"; }
+    else { vbHint.textContent = "Для Discord и игр установите бесплатный VB-Audio Virtual Cable и выберите CABLE Input в поле «Выход»."; vbBtn.style.display = "block"; }
+
+    document.getElementById("selBackend").value = String(d.backend ?? 0);
+    fillSelect(document.getElementById("selGpu"), (d.gpus || []).map(g => ({ value: g.index, label: `${g.name} (${g.vramGb.toFixed(1)} ГБ)` })), d.gpuIndex, "Автовыбор лучшей GPU");
+    document.getElementById("rngF0Rad").value = d.voice.f0_filter_radius ?? 3; document.getElementById("lblF0Rad").textContent = d.voice.f0_filter_radius ?? 3;
+    document.getElementById("rngChunk").value = d.voice.chunk_ms; document.getElementById("lblChunk").textContent = d.voice.chunk_ms;
+    document.getElementById("rngCtx").value = d.voice.context_ms; document.getElementById("lblCtx").textContent = d.voice.context_ms;
+    document.getElementById("rngXfade").value = d.voice.crossfade_ms; document.getElementById("lblXfade").textContent = d.voice.crossfade_ms;
+    document.getElementById("rngInG").value = d.voice.input_gain_db; document.getElementById("lblInG").textContent = Number(d.voice.input_gain_db).toFixed(1);
+    document.getElementById("rngOutG").value = d.voice.output_gain_db; document.getElementById("lblOutG").textContent = Number(d.voice.output_gain_db).toFixed(1);
+
+    document.getElementById("inpWavIn").value = d.wavIn || "";
+    document.getElementById("inpWavOut").value = d.wavOut || "";
+    if (d.wavStatus) document.getElementById("lblWavStatus").textContent = d.wavStatus;
+
+    // Update modal
+    const ui = d.updateInfo || {};
+    document.getElementById("updDot").classList.toggle("show", !!ui.available);
+    document.getElementById("updMeta").textContent = `GitHub: ${d.githubRepo || "LoLuxe/6m_changer"} • Текущая: v${d.appVersion || "1.0.0"}`;
+    if (ui.status) document.getElementById("updStatus").textContent = ui.status;
+    const cl = document.getElementById("updChangelog");
+    if (ui.changelog) { cl.textContent = ui.changelog; cl.style.display = "block"; } else cl.style.display = "none";
+    document.getElementById("btnUpdInstall").style.display = (ui.available && !ui.downloading) ? "block" : "none";
+    const up = document.getElementById("updProg");
+    up.classList.toggle("show", !!ui.downloading);
+    if (ui.downloading) document.getElementById("updProgFill").style.width = `${Math.round((d.dlState && d.dlState.pct) || 0)}%`;
+
+    const et = document.getElementById("errToast");
+    if (d.errorText) { et.textContent = d.errorText; et.style.display = "block"; } else et.style.display = "none";
+  }
+
+  function applyTelemetry(d) {
+    telemetry = d;
+    updateVu(vuInSegs, d.vuIn); updateVu(vuOutSegs, d.vuOut);
+    document.getElementById("dbIn").textContent = d.vuIn <= -58 ? "-∞" : d.vuIn.toFixed(0) + " дБ";
+    document.getElementById("dbOut").textContent = d.vuOut <= -58 ? "-∞" : d.vuOut.toFixed(0) + " дБ";
+    document.getElementById("tInf").textContent = d.inf > 0 ? Math.round(d.inf) + "мс" : "—";
+    document.getElementById("tF0").textContent = d.f0Ms > 0 ? Math.round(d.f0Ms) + "мс" : "—";
+    document.getElementById("tGt").textContent = d.gtcrn > 0 ? d.gtcrn.toFixed(1) + "мс" : "—";
+    document.getElementById("cpLatency").textContent = d.lat > 0 ? Math.round(d.lat) + " мс" : "— мс";
+    const tb = document.getElementById("btnTest4s"), tl = document.getElementById("btnTestLbl");
+    if (d.testState === 1) { tl.textContent = "Запись..."; tb.classList.add("active"); }
+    else if (d.testState === 2) { tl.textContent = "Анализ..."; tb.classList.add("active"); }
+    else if (d.testState === 3) { tl.textContent = "Играю..."; tb.classList.add("active"); }
+    else { tl.textContent = "Тест 4с"; tb.classList.remove("active"); }
+    if (d.testMsg) document.getElementById("testHint").textContent = d.testMsg;
+    drawWaveCapsule(); drawSpectrum();
+  }
+
+  // Wire UI events
+  document.getElementById("dragBar").addEventListener("mousedown", (e) => { if (e.button === 0) send({ type: "win_drag" }); });
+  document.getElementById("btnMin").onclick = () => send({ type: "win_min" });
+  document.getElementById("btnMax").onclick = () => send({ type: "win_max" });
+  document.getElementById("btnTray").onclick = () => send({ type: "win_tray" });
+  document.getElementById("btnClose").onclick = () => send({ type: "win_close" });
+  document.getElementById("btnCompact").onclick = () => send({ type: "win_compact", compact: !state.compact });
+  document.getElementById("btnPower").onclick = () => send({ type: "set_streaming", enabled: !state.streaming });
+  document.getElementById("cpPower").onclick = () => send({ type: "set_streaming", enabled: !state.streaming });
+  document.getElementById("swConv").onclick = () => send({ type: "set_conversion", enabled: !state.conversionEnabled });
+  document.getElementById("cpSwConv").onclick = () => send({ type: "set_conversion", enabled: !state.conversionEnabled });
+  document.getElementById("swMon").onclick = () => send({ type: "update_audio_devices", monitorEnabled: !state.monitorEnabled });
+  document.getElementById("swWarm").onclick = () => { state.voice.warm_mic_filter = !state.voice.warm_mic_filter; document.getElementById("swWarm").classList.toggle("on", state.voice.warm_mic_filter); pushVoice(); };
+  document.getElementById("swGtcrn").onclick = () => { state.voice.gtcrn_enabled = !state.voice.gtcrn_enabled; document.getElementById("swGtcrn").classList.toggle("on", state.voice.gtcrn_enabled); pushVoice(); };
+  document.getElementById("swLimiter").onclick = () => { state.voice.limiter = !state.voice.limiter; document.getElementById("swLimiter").classList.toggle("on", state.voice.limiter); pushVoice(); };
+  document.getElementById("selPitchEngine").addEventListener("change", (e) => { state.voice.pitch_method = Number(e.target.value); pushVoice(); });
+  document.getElementById("btnTest4s").onclick = () => send({ type: "start_voice_test" });
+  document.getElementById("btnCalib").onclick = () => send({ type: "calibrate_pitch" });
+  document.getElementById("btnRec").onclick = () => send({ type: "toggle_record" });
+  document.getElementById("btnRefreshVoices").onclick = () => send({ type: "refresh_voices" });
+  document.getElementById("btnCheckVoices").onclick = () => { document.getElementById("updateModal").classList.add("open"); send({ type: "check_updates" }); };
+
+  const updModal = document.getElementById("updateModal");
+  document.getElementById("btnUpdates").onclick = () => { updModal.classList.add("open"); send({ type: "check_updates" }); };
+  document.getElementById("btnCloseUpd").onclick = () => updModal.classList.remove("open");
+  updModal.addEventListener("click", (e) => { if (e.target === updModal) updModal.classList.remove("open"); });
+  document.getElementById("btnUpdCheck").onclick = () => send({ type: "check_updates" });
+  document.getElementById("btnUpdInstall").onclick = () => send({ type: "install_update" });
+  document.getElementById("btnOpenGh").onclick = () => send({ type: "open_github" });
+
+  const drawer = document.getElementById("drawerBack");
+  const openDrawer = (tab) => {
+    drawer.classList.add("open");
+    document.querySelectorAll(".d-tab").forEach(t => t.classList.toggle("active", t.dataset.tab === tab));
+    document.getElementById("tabAudio").style.display = tab === "audio" ? "flex" : "none";
+    document.getElementById("tabWav").style.display = tab === "wav" ? "flex" : "none";
+  };
+  document.getElementById("btnSettings").onclick = () => openDrawer("audio");
+  document.getElementById("btnOpenWav").onclick = () => openDrawer("wav");
+  document.getElementById("btnCloseDrawer").onclick = () => drawer.classList.remove("open");
+  drawer.addEventListener("click", (e) => { if (e.target === drawer) drawer.classList.remove("open"); });
+  document.querySelectorAll(".d-tab").forEach(t => t.onclick = () => openDrawer(t.dataset.tab));
+
+  document.getElementById("btnRefreshDevs").onclick = () => send({ type: "refresh_devices" });
+  document.getElementById("btnVbCable").onclick = () => send({ type: "open_vbcable" });
+  document.getElementById("btnApplyAudio").onclick = () => {
+    send({ type: "update_audio_devices", input: document.getElementById("selMic").value, output: document.getElementById("selOut").value, monitor: document.getElementById("selMon").value, monitorVolume: Number(document.getElementById("rngMonVol").value) / 100 });
+    send({ type: "restart_audio" });
+  };
+  document.getElementById("rngMonVol").addEventListener("input", (e) => { document.getElementById("lblMonVol").textContent = e.target.value + "%"; send({ type: "update_audio_devices", monitorVolume: Number(e.target.value) / 100 }); });
+  document.getElementById("selBackend").addEventListener("change", (e) => send({ type: "set_backend", backend: Number(e.target.value), gpuIndex: Number(document.getElementById("selGpu").value || -1) }));
+  document.getElementById("selGpu").addEventListener("change", (e) => send({ type: "set_backend", backend: Number(document.getElementById("selBackend").value), gpuIndex: Number(e.target.value === "" ? -1 : e.target.value) }));
+  document.getElementById("btnReloadAi").onclick = () => send({ type: "reload_ai" });
+
+  const bindRange = (id, lblId, key, fmt) => {
+    document.getElementById(id).addEventListener("input", (e) => {
+      const v = Number(e.target.value); state.voice[key] = v;
+      document.getElementById(lblId).textContent = fmt ? fmt(v) : String(v);
+      if (key === "chunk_ms") document.getElementById("tCh").textContent = String(v);
+      pushVoice();
+    });
+  };
+  bindRange("rngF0Rad", "lblF0Rad", "f0_filter_radius");
+  bindRange("rngChunk", "lblChunk", "chunk_ms");
+  bindRange("rngCtx", "lblCtx", "context_ms");
+  bindRange("rngXfade", "lblXfade", "crossfade_ms");
+  bindRange("rngInG", "lblInG", "input_gain_db", v => v.toFixed(1));
+  bindRange("rngOutG", "lblOutG", "output_gain_db", v => v.toFixed(1));
+
+  document.getElementById("btnPickWavIn").onclick = () => send({ type: "pick_wav_in" });
+  document.getElementById("btnPickWavOut").onclick = () => send({ type: "pick_wav_out" });
+  document.getElementById("btnConvertWav").onclick = () => send({ type: "convert_wav", input: document.getElementById("inpWavIn").value, output: document.getElementById("inpWavOut").value });
+
+  const pModal = document.getElementById("presetModal");
+  document.getElementById("btnNewPreset").onclick = () => { document.getElementById("inpPresetName").value = ""; pModal.classList.add("open"); setTimeout(() => document.getElementById("inpPresetName").focus(), 40); };
+  document.getElementById("btnCancelPreset").onclick = () => pModal.classList.remove("open");
+  document.getElementById("btnConfirmPreset").onclick = () => { const n = document.getElementById("inpPresetName").value.trim(); if (n) send({ type: "save_preset", name: n }); pModal.classList.remove("open"); };
+
+  window.addEventListener("resize", () => { drawEq(); drawWaveCapsule(); drawSpectrum(); });
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.addEventListener("message", (ev) => {
+      const msg = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
+      if (msg.kind === "state") applyState(msg.data);
+      else if (msg.kind === "telemetry") applyTelemetry(msg.data);
+    });
+  }
+
+  drawEq(); drawWaveCapsule(); drawSpectrum();
+  send({ type: "ui_ready" });
+})();
+</script>
+</body>
+</html>

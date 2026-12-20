@@ -1,0 +1,30 @@
+{
+  "name": "Мягкий",
+  "description": "Бархатный нежный тембр и тёплый микрофон",
+  "settings": {
+    "pitch_semitones": 12.5,
+    "formant_shift": 0.0,
+    "index_rate": 0.52,
+    "protect": 0.40,
+    "rms_mix_rate": 0.22,
+    "f0_filter_radius": 3,
+    "warm_mic_filter": true,
+    "pitch_method": 0,
+    "chunk_ms": 256,
+    "context_ms": 384,
+    "crossfade_ms": 45,
+    "gtcrn_enabled": true,
+    "gtcrn_strength": 0.90,
+    "input_gain_db": 0.5,
+    "noise_gate_db": -52.0,
+    "noise_suppress": true,
+    "output_gain_db": 0.5,
+    "eq_low_db": -1.5,
+    "eq_mid_db": 0.0,
+    "eq_air_db": 2.0,
+    "deesser": 0.35,
+    "compressor": 0.22,
+    "limiter": true,
+    "dry_wet": 1.0
+  }
+}
