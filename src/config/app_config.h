@@ -7,7 +7,7 @@
 namespace mv {
 
 static constexpr const char* kAppName = "6m changer";
-static constexpr const char* kAppVersion = "1.2.0";
+static constexpr const char* kAppVersion = "1.2.1";
 static constexpr const char* kGithubRepo = "LoLuxe/6m_changer";
 
 enum class VoiceEngine {
@@ -59,8 +59,8 @@ struct VoiceSettings {
 
     // Seed-VC v2 (Studio Flow-Matching DiT zero-shot)
     int seed_steps = 8;              // 2 .. 30 diffusion Euler steps
-    float seed_cfg_sim = 0.70f;      // 0.0 .. 1.5 speaker similarity CFG
-    float seed_cfg_intel = 0.70f;    // 0.0 .. 1.5 intelligibility CFG
+    float seed_cfg_sim = 0.55f;      // 0.0 .. 1.5 speaker similarity CFG
+    float seed_cfg_intel = 0.55f;    // 0.0 .. 1.5 intelligibility CFG
     float seed_ref_sec = 4.0f;       // 2.0 .. 15.0 reference audio duration
     std::string seed_custom_ref_wav; // optional custom .wav path (empty = bundled studio ref for active voice)
 
@@ -73,7 +73,7 @@ struct VoiceSettings {
     bool gtcrn_enabled = true;
     float gtcrn_strength = 0.85f;    // 0.0 .. 1.0
     float input_gain_db = 0.0f;      // -18 .. +18
-    float noise_gate_db = -55.0f;    // -70 .. -10
+    float noise_gate_db = -48.0f;    // -70 .. -10
     bool noise_suppress = true;
 
     // Output postprocessing

@@ -835,15 +835,15 @@
   const send = (obj) => { try { window.chrome.webview.postMessage(obj); } catch (_) {} };
 
   let state = {
-    appName: "6m changer", appVersion: "1.2.0", githubRepo: "LoLuxe/6m_changer",
+    appName: "6m changer", appVersion: "1.2.1", githubRepo: "LoLuxe/6m_changer",
     voice: {
       engine: 0,
       pitch_semitones: 12, formant_shift: 0, index_rate: 0.42, protect: 0.38, rms_mix_rate: 0.75,
       f0_filter_radius: 3, warm_mic_filter: true,
       pitch_method: 0,
-      seed_steps: 8, seed_cfg_sim: 0.70, seed_cfg_intel: 0.70, seed_ref_sec: 4.0, seed_custom_ref_wav: "",
+      seed_steps: 8, seed_cfg_sim: 0.55, seed_cfg_intel: 0.55, seed_ref_sec: 4.0, seed_custom_ref_wav: "",
       chunk_ms: 240, context_ms: 640, crossfade_ms: 40,
-      gtcrn_enabled: true, gtcrn_strength: 0.85, input_gain_db: 0, noise_gate_db: -55,
+      gtcrn_enabled: true, gtcrn_strength: 0.85, input_gain_db: 0, noise_gate_db: -48,
       noise_suppress: true, output_gain_db: 0, eq_low_db: -1, eq_mid_db: 0.5, eq_air_db: 1.5,
       deesser: 0.25, compressor: 0.25, limiter: true, dry_wet: 1.0
     },
@@ -944,13 +944,13 @@
 
   const seedKnobs = document.getElementById("seedKnobs");
   makeKnob(seedKnobs, { key: "seed_steps", label: "Шаги (CFM)", size: 88, min: 2, max: 30, step: 1, def: 8, bigCenter: true, fmt: v => Math.round(v) + "" });
-  makeKnob(seedKnobs, { key: "seed_cfg_sim", label: "Схожесть", size: 88, min: 0, max: 1.5, step: 0.05, def: 0.70, bigCenter: true, fmt: v => v.toFixed(2) });
-  makeKnob(seedKnobs, { key: "seed_cfg_intel", label: "Чёткость", size: 88, min: 0, max: 1.5, step: 0.05, def: 0.70, bigCenter: true, fmt: v => v.toFixed(2) });
+  makeKnob(seedKnobs, { key: "seed_cfg_sim", label: "Схожесть", size: 88, min: 0, max: 1.5, step: 0.05, def: 0.55, bigCenter: true, fmt: v => v.toFixed(2) });
+  makeKnob(seedKnobs, { key: "seed_cfg_intel", label: "Чёткость", size: 88, min: 0, max: 1.5, step: 0.05, def: 0.55, bigCenter: true, fmt: v => v.toFixed(2) });
   makeKnob(seedKnobs, { key: "seed_ref_sec", label: "Эталон, с", size: 88, min: 2, max: 12, step: 0.5, def: 4.0, bigCenter: true, fmt: v => v.toFixed(1) + "с" });
 
   const gtKnobs = document.getElementById("gtcrnKnobs");
   makeKnob(gtKnobs, { key: "gtcrn_strength", label: "Шумодав", size: 54, min: 0, max: 1, step: 0.01, def: 0.85, topLabel: true, fmt: v => Math.round(v * 100) + "%" });
-  makeKnob(gtKnobs, { key: "noise_gate_db", label: "Гейт", size: 54, min: -70, max: -10, step: 1, def: -55, topLabel: true, fmt: v => Math.round(v) + " дБ" });
+  makeKnob(gtKnobs, { key: "noise_gate_db", label: "Гейт", size: 54, min: -70, max: -10, step: 1, def: -48, topLabel: true, fmt: v => Math.round(v) + " дБ" });
   makeKnob(gtKnobs, { key: "protect", label: "Защита", size: 54, min: 0, max: 0.5, step: 0.01, def: 0.38, topLabel: true, fmt: v => Math.round(v * 100) + "%" });
 
   const dyKnobs = document.getElementById("dynKnobs");

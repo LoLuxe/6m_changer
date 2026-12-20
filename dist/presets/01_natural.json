@@ -16,7 +16,7 @@
     "gtcrn_enabled": true,
     "gtcrn_strength": 0.85,
     "input_gain_db": 0.0,
-    "noise_gate_db": -55.0,
+    "noise_gate_db": -48.0,
     "noise_suppress": true,
     "output_gain_db": 0.0,
     "eq_low_db": -1.0,

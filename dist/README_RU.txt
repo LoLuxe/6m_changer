@@ -1,4 +1,4 @@
-6m changer v1.2.0 — AI Voice Changer (RU, Windows 10/11 x64)
+6m changer v1.2.1 — AI Voice Changer (RU, Windows 10/11 x64)
 ============================================================
 
 Репозиторий обновлений: https://github.com/LoLuxe/6m_changer

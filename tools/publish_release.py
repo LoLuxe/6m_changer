@@ -26,17 +26,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 SETUP_EXE = ROOT / "installer" / "out" / "6mChanger_Setup.exe"
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 TAG = f"v{VERSION}"
 REPO = "LoLuxe/6m_changer"
 
 CHANGELOG_RU = (
-    "6m changer v1.2.0 — нативный студийный движок Seed-VC v2 (Flow-Matching DiT)!\n"
-    "• Добавлен второй движок прямо в C++20 (ONNX Runtime DirectML / CPU, без Python):\n"
-    "  Seed-VC v2 — заметно более живой «не-нейронный» тембр, дыхание и zero-shot клонирование по любому .wav\n"
-    "• Переключение RVC v2 (быстрый) ↔ Seed-VC v2 (студийный) в 1 клик прямо в шапке преобразователя\n"
-    "• Встроены 5 чистых студийных русских эталонов (dist/seed_refs, Apache-2.0) + загрузка своего .wav образца\n"
-    "• Скачивание моделей Seed-VC v2 (904 МБ, GPL-3.0) в 1 клик с HuggingFace CDN с проверкой SHA-256"
+    "6m changer v1.2.1 — исправление громких артефактов Seed-VC v2 в тишине и паузах!\n"
+    "• Исправлена нормализация входа Content/HuBERT: добавлен пол std = 0.025, тишина больше не усиливается на +50 дБ\n"
+    "• Добавлен ограничитель log-mel [-12.0 .. 2.5] перед BigVGAN v2 (устранены выбросы и клиппинг при малых шагах CFM)\n"
+    "• Добавлена мягкая маска тишины Seed-VC v2 (20 мс упреждение, плавный спад 140 мс) + защита от диффузионных всплесков\n"
+    "• Уточнены безопасные настройки по умолчанию: гейт -48 дБ, CFG схожести и чёткости 0.55"
 )
 
 

@@ -359,7 +359,9 @@ bool SeedVcEngine::run_content(const float* wav_16k, size_t len, std::vector<int
         double d = wav_16k[i] - mean;
         var_sum += d * d;
     }
-    float inv_std = static_cast<float>(1.0 / std::sqrt(var_sum / static_cast<double>(len) + 1e-7));
+    // Floor std at 0.025 (-32 dBFS) so silence / room noise is never amplified by +50 dB into hallucinated speech tokens.
+    double std_val = std::max(std::sqrt(var_sum / static_cast<double>(len)), 0.025);
+    float inv_std = static_cast<float>(1.0 / std_val);
     std::vector<float> norm_w(len);
     for (size_t i = 0; i < len; ++i) norm_w[i] = static_cast<float>((wav_16k[i] - mean) * inv_std);
 
@@ -774,6 +776,10 @@ bool SeedVcEngine::convert_single_window_16k(
             x_cur.data() + static_cast<size_t>(m) * L + tl,
             static_cast<size_t>(src_mel_len) * sizeof(float)
         );
+    }
+    // Clamp log-mel range before BigVGAN v2 to prevent low-step Euler CFG overshoots / clipping blasts.
+    for (float& v : mel_out) {
+        v = std::isfinite(v) ? std::clamp(v, -12.0f, 2.5f) : -11.5f;
     }
     if (!run_vocoder(mel_out.data(), src_mel_len, out_22k, err_out)) return false;
     auto t4 = std::chrono::steady_clock::now();

@@ -2,7 +2,7 @@
 
 Профессиональный локальный **AI-войсченджер реального времени** на C++20 для Windows 10/11 (x64), преобразующий мужской голос в один из **5 естественных русских женских голосов** на базе RVC v2 + ONNX Runtime (DirectML / CPU).
 
-**[⬇ Скачать установщик `6mChanger_Setup.exe` (v1.2.0)](https://github.com/LoLuxe/6m_changer/releases/latest/download/6mChanger_Setup.exe)**
+**[⬇ Скачать установщик `6mChanger_Setup.exe` (v1.2.1)](https://github.com/LoLuxe/6m_changer/releases/latest/download/6mChanger_Setup.exe)**
 
 > Все релизы, модульные пакеты голосов и `manifest.json` для автообновлений: [GitHub Releases](https://github.com/LoLuxe/6m_changer/releases)
 

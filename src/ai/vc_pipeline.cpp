@@ -352,6 +352,109 @@ void VcPipeline::apply_rms_envelope(
     (void)out_sr;
 }
 
+void VcPipeline::apply_seed_silence_mask(
+    const float* in_16k,
+    size_t in_len,
+    float* out_audio,
+    size_t out_len,
+    float gate_db
+) {
+    if (!in_16k || in_len < 320 || !out_audio || out_len < 320) return;
+
+    constexpr size_t kHopIn = 160; // 10 ms @ 16 kHz
+    constexpr size_t kWinIn = 320; // 20 ms @ 16 kHz
+    constexpr float kHalfPi = 1.5707963267948966f;
+    const size_t n_frames = std::max<size_t>(2, (in_len + kHopIn - 1) / kHopIn);
+    const double scale_out = static_cast<double>(out_len) / static_cast<double>(in_len);
+    const size_t hop_out = std::max<size_t>(1, static_cast<size_t>(std::llround(kHopIn * scale_out)));
+    const size_t win_out = std::max<size_t>(2, static_cast<size_t>(std::llround(kWinIn * scale_out)));
+
+    // Gate stays closed (0.0) at/below gate_db so room noise never leaks through Seed-VC;
+    // opens smoothly over 10 dB so soft consonants & whispers come through cleanly.
+    const float knee_lo = gate_db;
+    const float knee_hi = gate_db + 10.0f;
+
+    std::vector<float> rms_in(n_frames, 0.0f);
+    std::vector<float> rms_out(n_frames, 0.0f);
+    std::vector<float> raw_mask(n_frames, 0.0f);
+
+    for (size_t f = 0; f < n_frames; ++f) {
+        size_t i0 = std::min(in_len - 1, f * kHopIn);
+        size_t i1 = std::min(in_len, i0 + kWinIn);
+        double sq_in = 0.0;
+        for (size_t i = i0; i < i1; ++i) sq_in += static_cast<double>(in_16k[i]) * in_16k[i];
+        float ri = std::sqrt(static_cast<float>(sq_in / std::max<size_t>(1, i1 - i0)));
+        rms_in[f] = ri;
+
+        size_t o0 = std::min(out_len - 1, f * hop_out);
+        size_t o1 = std::min(out_len, o0 + win_out);
+        double sq_out = 0.0;
+        for (size_t i = o0; i < o1; ++i) sq_out += static_cast<double>(out_audio[i]) * out_audio[i];
+        rms_out[f] = std::sqrt(static_cast<float>(sq_out / std::max<size_t>(1, o1 - o0)));
+
+        float db = lin_to_db(ri);
+        if (db <= knee_lo) {
+            raw_mask[f] = 0.0f;
+        } else if (db >= knee_hi) {
+            raw_mask[f] = 1.0f;
+        } else {
+            float t = (db - knee_lo) / (knee_hi - knee_lo);
+            float s = std::sin(t * kHalfPi);
+            raw_mask[f] = s * s;
+        }
+    }
+
+    // 2-frame (20 ms) lookahead dilation so sharp initial consonants (п/т/к/с/ш) open before arrival.
+    std::vector<float> dilated(n_frames, 0.0f);
+    for (size_t f = 0; f < n_frames; ++f) {
+        float m = raw_mask[f];
+        if (f + 1 < n_frames) m = std::max(m, raw_mask[f + 1]);
+        if (f + 2 < n_frames) m = std::max(m, raw_mask[f + 2]);
+        dilated[f] = m;
+    }
+
+    // 14-frame (140 ms) smooth exponential release: no abrupt chops, dead silence between phrases.
+    const float release_coeff = std::exp(-1.0f / 4.5f); // ~0.80 per 10 ms frame (~0.044 at 14 frames)
+    std::vector<float> gain(n_frames, 0.0f);
+    float env = 0.0f;
+    for (size_t f = 0; f < n_frames; ++f) {
+        if (dilated[f] >= env) {
+            env = dilated[f];
+        } else {
+            env *= release_coeff;
+            if (env < 0.002f) env = 0.0f;
+            env = std::max(env, dilated[f]);
+        }
+        float g = env;
+
+        // Per-frame diffusion spike cap: prevent loud hallucinations on quiet frames.
+        const float ri = rms_in[f];
+        const float ro = rms_out[f];
+        if (ri < 0.04f && ro > 1e-4f) {
+            const float max_ro = std::max(ri * 4.0f, 0.08f);
+            if (ro > max_ro) {
+                g = std::min(g, max_ro / ro);
+            }
+        }
+        gain[f] = g;
+    }
+
+    // Light backward smoothing on release->attack step to avoid zipper clicks (keeps fast 20 ms lead).
+    for (size_t f = n_frames - 1; f > 0; --f) {
+        gain[f - 1] = std::max(gain[f - 1], gain[f] * 0.65f);
+    }
+
+    const double inv_hop_out = 1.0 / static_cast<double>(std::max<size_t>(1, hop_out));
+    for (size_t i = 0; i < out_len; ++i) {
+        double pos = static_cast<double>(i) * inv_hop_out;
+        size_t f0 = std::min(n_frames - 1, static_cast<size_t>(pos));
+        size_t f1 = std::min(n_frames - 1, f0 + 1);
+        float frac = static_cast<float>(pos - static_cast<double>(f0));
+        float g = gain[f0] * (1.0f - frac) + gain[f1] * frac;
+        out_audio[i] = std::clamp(out_audio[i] * g, -1.0f, 1.0f);
+    }
+}
+
 bool VcPipeline::run_rvc_block(
     const float* audio_16k,
     size_t num_16k,
@@ -670,9 +773,9 @@ bool VcPipeline::process_chunk_16k(
     }
     float rms_db = lin_to_db(max_win_rms);
 
-    const float thresh = settings.noise_gate_db - 10.0f;
+    const float thresh = use_seed ? settings.noise_gate_db : (settings.noise_gate_db - 10.0f);
     if (rms_db >= thresh) {
-        vad_hold_chunks_ = 3;
+        vad_hold_chunks_ = use_seed ? 1 : 3;
     } else if (vad_hold_chunks_ > 0) {
         --vad_hold_chunks_;
     } else {
@@ -711,6 +814,7 @@ bool VcPipeline::process_chunk_16k(
             std::memset(out_chunk_48k, 0, chunk_len_48k * sizeof(float));
             return false;
         }
+        apply_seed_silence_mask(ctx_16k, ctx_total_16k, out_model_sr.data(), out_model_sr.size(), settings.noise_gate_db);
         model_sr = SeedVcEngine::kSampleRate;
         tm.cv_ms = stm.content_ms;
         tm.idx_ms = stm.reg_ms;
@@ -819,6 +923,7 @@ bool VcPipeline::convert_buffer(
                 )) {
                 return false;
             }
+            apply_seed_silence_mask(audio_16k.data(), audio_16k.size(), out_samples.data(), out_samples.size(), settings.noise_gate_db);
             last_timings_ = {stm.content_ms, stm.reg_ms, stm.cfm_ms, stm.vocoder_ms};
         } else {
             if (!ready_.load()) {

@@ -128,6 +128,14 @@ private:
         float rms_mix_rate
     );
 
+    static void apply_seed_silence_mask(
+        const float* in_16k,
+        size_t in_len,
+        float* out_audio,
+        size_t out_len,
+        float gate_db
+    );
+
     static void quantize_f0_to_mel(const std::vector<float>& f0_hz, float pitch_shift_semitones, std::vector<int64_t>& pitch_q, std::vector<float>& pitch_f);
 
     OrtRuntime ort_;
