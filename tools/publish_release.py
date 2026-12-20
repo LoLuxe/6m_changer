@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import shutil
+import ssl
 import subprocess
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -172,31 +175,85 @@ def _get_or_create_release(token: str) -> dict:
         raise
 
 
-def _upload_asset_curl(upload_url: str, asset: Path, token: str) -> None:
-    # Pass auth header via curl stdin config so token never appears in argv or on disk.
-    cfg = "\n".join([
-        f'header = "Authorization: Bearer {token}"',
-        'header = "Accept: application/vnd.github+json"',
-        'header = "Content-Type: application/octet-stream"',
-        'header = "User-Agent: 6mChanger-Publisher/1.0"',
-    ]) + "\n"
-    cmd = [
-        "curl.exe",
-        "-sS",
-        "-fL",
-        "--retry", "3",
-        "--retry-delay", "3",
-        "--connect-timeout", "30",
-        "--max-time", "900",
-        "--config", "-",
-        "-X", "POST",
-        "-T", str(asset),
-        upload_url,
-    ]
-    res = subprocess.run(cmd, input=cfg.encode("utf-8"), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+def _upload_asset_gh(asset: Path, token: str) -> str:
+    env = {**os.environ, "GH_TOKEN": token}
+    t0 = time.monotonic()
+    cmd = ["gh", "release", "upload", TAG, str(asset), "-R", REPO, "--clobber"]
+    res = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    elapsed = max(time.monotonic() - t0, 1e-3)
+    size = asset.stat().st_size
     if res.returncode != 0:
         err = res.stderr.decode("utf-8", errors="replace").strip()
-        raise RuntimeError(f"curl upload failed for {asset.name} (rc={res.returncode}): {err}")
+        raise RuntimeError(f"gh upload failed for {asset.name} (rc={res.returncode}, {elapsed:.1f}s): {err}")
+    kbps = size / 1024.0 / elapsed
+    return f"backend=gh bytes={size} speed={kbps:.1f}KB/s time={elapsed:.1f}s"
+
+
+def _upload_asset_python(upload_url: str, asset: Path, token: str) -> str:
+    parsed = urllib.parse.urlsplit(upload_url)
+    path_q = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+    size = asset.stat().st_size
+    t0 = time.monotonic()
+    ctx = ssl.create_default_context()
+    conn = http.client.HTTPSConnection(parsed.netloc, context=ctx, timeout=180)
+    try:
+        conn.putrequest("POST", path_q)
+        conn.putheader("Authorization", f"Bearer {token}")
+        conn.putheader("Accept", "application/vnd.github+json")
+        conn.putheader("Content-Type", "application/octet-stream")
+        conn.putheader("Content-Length", str(size))
+        conn.putheader("User-Agent", "6mChanger-Publisher/1.0")
+        conn.endheaders()
+
+        sent = 0
+        next_report = 25 * 1024 * 1024
+        with open(asset, "rb") as f:
+            while True:
+                chunk = f.read(256 * 1024)
+                if not chunk:
+                    break
+                conn.send(chunk)
+                sent += len(chunk)
+                if sent >= next_report or sent == size:
+                    elapsed_so_far = max(time.monotonic() - t0, 1e-3)
+                    kbps_now = sent / 1024.0 / elapsed_so_far
+                    print(f"    [{asset.name}] {sent/1e6:.1f}/{size/1e6:.1f} MB ({kbps_now:.1f} KB/s)", flush=True)
+                    next_report += 25 * 1024 * 1024
+
+        resp = conn.getresponse()
+        body = resp.read().decode("utf-8", errors="replace")
+        elapsed = max(time.monotonic() - t0, 1e-3)
+        if not (200 <= resp.status < 300):
+            raise RuntimeError(f"python upload HTTP {resp.status} for {asset.name}: {body[:300]}")
+        kbps = size / 1024.0 / elapsed
+        return f"backend=python-openssl code={resp.status} bytes={size} speed={kbps:.1f}KB/s time={elapsed:.1f}s"
+    finally:
+        conn.close()
+
+
+def _delete_asset_by_name(rel: dict, asset_name: str, token: str) -> None:
+    try:
+        fresh = _gh_api_json(f"https://api.github.com/repos/{REPO}/releases/{rel['id']}", token)
+    except Exception:
+        return
+    for a in fresh.get("assets", []):
+        if a.get("name") == asset_name:
+            del_url = f"https://api.github.com/repos/{REPO}/releases/assets/{a['id']}"
+            req = urllib.request.Request(
+                del_url,
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/vnd.github+json",
+                    "User-Agent": "6mChanger-Publisher/1.0",
+                },
+                method="DELETE",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=30) as dr:
+                    dr.read()
+                print(f"[gh] Cleaned up partial/old asset {asset_name}", flush=True)
+            except Exception:
+                pass
 
 
 def upload_release(out_dir: Path, token: str) -> None:
@@ -207,33 +264,42 @@ def upload_release(out_dir: Path, token: str) -> None:
     upload_base = rel["upload_url"].split("{")[0]
     existing_assets = {a["name"]: a for a in rel.get("assets", [])}
 
-    for asset in sorted(out_dir.iterdir()):
-        if not asset.is_file():
-            continue
+    # Upload smallest assets first so auth/speed verify quickly before large zips.
+    assets = sorted((p for p in out_dir.iterdir() if p.is_file()), key=lambda p: p.stat().st_size)
+
+    for asset in assets:
         local_size = asset.stat().st_size
         existing = existing_assets.get(asset.name)
         if existing is not None:
             if existing.get("size") == local_size and existing.get("state") == "uploaded":
                 print(f"[gh] Skipping {asset.name} (already uploaded, {local_size} bytes)", flush=True)
                 continue
-            del_url = f"https://api.github.com/repos/{REPO}/releases/assets/{existing['id']}"
-            print(f"[gh] Removing mismatched/incomplete asset {asset.name}...", flush=True)
-            req = urllib.request.Request(
-                del_url,
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "Accept": "application/vnd.github+json",
-                    "User-Agent": "6mChanger-Publisher/1.0",
-                },
-                method="DELETE",
-            )
-            with urllib.request.urlopen(req, timeout=30) as dr:
-                dr.read()
+            _delete_asset_by_name(rel, asset.name, token)
 
         print(f"[gh] Uploading {asset.name} ({local_size/1e6:.1f} MB)...", flush=True)
         u_url = f"{upload_base}?name={urllib.parse.quote(asset.name)}"
-        _upload_asset_curl(u_url, asset, token)
-        print(f"[gh] Done {asset.name}", flush=True)
+        last_err: Exception | None = None
+        for attempt in range(1, 5):
+            backend_name = "gh" if attempt <= 2 else "python-openssl"
+            try:
+                print(f"[gh]   Attempt {attempt}/4 ({backend_name})...", flush=True)
+                if attempt <= 2:
+                    metrics = _upload_asset_gh(asset, token)
+                else:
+                    metrics = _upload_asset_python(u_url, asset, token)
+                print(f"[gh] Done {asset.name} ({metrics})", flush=True)
+                last_err = None
+                break
+            except Exception as exc:
+                last_err = exc
+                print(f"[gh] Attempt {attempt} failed for {asset.name}: {exc}", flush=True)
+                if "401" in str(exc) or "403" in str(exc):
+                    raise
+                if attempt < 4:
+                    _delete_asset_by_name(rel, asset.name, token)
+                    time.sleep(8)
+        if last_err is not None:
+            raise last_err
 
     print("[gh] ALL ASSETS UPLOADED SUCCESSFULLY!", flush=True)
 
