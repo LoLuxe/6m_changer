@@ -6,6 +6,7 @@
 #include "ai/rmvpe.h"
 #include "ai/gtcrn_denoiser.h"
 #include "ai/rvc_model.h"
+#include "ai/seed_vc_engine.h"
 #include "config/app_config.h"
 
 #include <string>
@@ -34,7 +35,17 @@ public:
     bool load_base_models(const std::string& base_dir, ComputeBackend backend, int gpu_index, std::string& err_out);
     bool load_voice(const VoiceProfile& profile, ComputeBackend backend, int gpu_index, std::string& err_out);
 
-    bool is_ready() const { return ready_.load(); }
+    // Seed-VC v2 (Studio Flow-Matching DiT zero-shot engine)
+    bool load_seed_vc(const std::string& seed_dir, ComputeBackend backend, int gpu_index, std::string& err_out);
+    bool load_seed_reference(const std::string& wav_path, float max_sec, std::string& err_out);
+    void unload_seed_vc();
+    bool has_seed_vc() const;
+    bool seed_vc_ready() const;
+    std::string seed_backend_desc() const;
+    std::string seed_active_ref() const;
+
+    bool is_ready() const { return ready_.load() || seed_ready_.load(); }
+    bool is_rvc_ready() const { return ready_.load(); }
     bool has_gtcrn() const { return gtcrn_.is_loaded(); }
     bool has_fcpe() const { return fcpe_.is_loaded(); }
     bool has_rmvpe() const { return rmvpe_.is_loaded(); }
@@ -125,10 +136,12 @@ private:
     RmvpeExtractor rmvpe_;
     GtcrnDenoiser gtcrn_;
     RvcVoiceModel voice_;
+    SeedVcEngine seed_vc_;
 
     mutable std::mutex mutex_;
     mutable std::mutex gtcrn_mutex_;
     std::atomic<bool> ready_{false};
+    std::atomic<bool> seed_ready_{false};
     std::string backend_desc_ = "Не инициализировано";
     VoiceProfile current_profile_;
     StageTimings last_timings_{};

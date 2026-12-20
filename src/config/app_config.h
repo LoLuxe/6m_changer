@@ -7,8 +7,13 @@
 namespace mv {
 
 static constexpr const char* kAppName = "6m changer";
-static constexpr const char* kAppVersion = "1.1.0";
+static constexpr const char* kAppVersion = "1.2.0";
 static constexpr const char* kGithubRepo = "LoLuxe/6m_changer";
+
+enum class VoiceEngine {
+    RvcV2 = 0,     // Fast low-latency RVC v2 (~180 ms, 5 trained RU voices)
+    SeedVcV2 = 1   // Studio Flow-Matching DiT zero-shot (most natural non-neural timbre)
+};
 
 enum class ComputeBackend {
     Auto = 0,     // Prefer discrete/best DirectML GPU, fall back to CPU
@@ -39,7 +44,10 @@ struct VoiceProfile {
 };
 
 struct VoiceSettings {
-    // AI core
+    // Engine selector
+    VoiceEngine engine = VoiceEngine::RvcV2;
+
+    // AI core (RVC v2)
     float pitch_semitones = 12.0f;   // -12 .. +24
     float formant_shift = 0.0f;      // -3.0 .. +3.0 semitones (0.0 preserves natural RVC female formants)
     float index_rate = 0.42f;        // 0.0 .. 1.0 (0.38-0.48 sweet spot for natural Russian diction)
@@ -48,6 +56,13 @@ struct VoiceSettings {
     int f0_filter_radius = 3;        // 0 .. 7 (voiced median filter kills micro-cracks & pitch glitches)
     bool warm_mic_filter = true;     // gentle 14.5 kHz studio mic LPF removes synthetic HiFi-GAN fizz
     PitchMethod pitch_method = PitchMethod::FCPE;
+
+    // Seed-VC v2 (Studio Flow-Matching DiT zero-shot)
+    int seed_steps = 8;              // 2 .. 30 diffusion Euler steps
+    float seed_cfg_sim = 0.70f;      // 0.0 .. 1.5 speaker similarity CFG
+    float seed_cfg_intel = 0.70f;    // 0.0 .. 1.5 intelligibility CFG
+    float seed_ref_sec = 4.0f;       // 2.0 .. 15.0 reference audio duration
+    std::string seed_custom_ref_wav; // optional custom .wav path (empty = bundled studio ref for active voice)
 
     // Streaming latency vs quality (aligned to 20 ms ContentVec stride)
     int chunk_ms = 240;              // 160 .. 480 (step 20)

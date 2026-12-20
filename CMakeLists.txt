@@ -50,6 +50,7 @@ set(APP_SOURCES
     src/ai/rmvpe.cpp
     src/ai/contentvec.cpp
     src/ai/rvc_model.cpp
+    src/ai/seed_vc_engine.cpp
     src/ai/vc_pipeline.cpp
     src/audio/fft.cpp
     src/audio/dsp.cpp

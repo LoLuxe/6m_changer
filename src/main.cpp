@@ -88,6 +88,12 @@ struct AppState {
     double dl_mbps = 0.0;
     std::string dl_msg;
 
+    // Seed-VC v2 download & status
+    bool seed_dl_active = false;
+    double seed_dl_pct = 0.0;
+    double seed_dl_mbps = 0.0;
+    std::string seed_dl_msg;
+
     std::atomic<bool> loading_models{false};
     std::atomic<bool> converting_wav{false};
     std::atomic<bool> net_busy{false};
@@ -164,6 +170,98 @@ static void apply_auto_pitch_for_voice(const std::string& voice_id) {
     }
 }
 
+static std::string resolve_seed_ref_path(const std::string& voice_id) {
+    if (!g_app) return {};
+    std::error_code ec;
+    if (!g_app->cfg.voice.seed_custom_ref_wav.empty() &&
+        fs::exists(fs::path(mv::wide_from_utf8(g_app->cfg.voice.seed_custom_ref_wav)), ec)) {
+        return g_app->cfg.voice.seed_custom_ref_wav;
+    }
+    if (!voice_id.empty()) {
+        std::string p = g_app->exe_dir + "\\seed_refs\\" + voice_id + ".wav";
+        if (fs::exists(fs::path(mv::wide_from_utf8(p)), ec)) return p;
+    }
+    // Fallback to first bundled ref
+    std::string refs_dir = g_app->exe_dir + "\\seed_refs";
+    if (fs::exists(fs::path(mv::wide_from_utf8(refs_dir)), ec)) {
+        for (const auto& e : fs::directory_iterator(fs::path(mv::wide_from_utf8(refs_dir)), ec)) {
+            if (e.is_regular_file(ec) && e.path().extension() == L".wav") {
+                return mv::utf8_from_wide(e.path().wstring());
+            }
+        }
+    }
+    return {};
+}
+
+static std::string seed_ref_display_name() {
+    if (!g_app) return {};
+    if (!g_app->cfg.voice.seed_custom_ref_wav.empty()) {
+        return mv::utf8_from_wide(fs::path(mv::wide_from_utf8(g_app->cfg.voice.seed_custom_ref_wav)).filename().wstring());
+    }
+    for (const auto& v : g_app->voices) {
+        if (v.id == g_app->cfg.active_voice_id) return v.name;
+    }
+    return g_app->cfg.active_voice_id;
+}
+
+static void start_seed_vc_load(bool reload_models) {
+    if (!g_app || g_app->loading_models.exchange(true)) return;
+    if (g_app->load_thread.joinable()) g_app->load_thread.join();
+
+    const std::string seed_dir = g_app->exe_dir + "\\models\\seed_vc";
+    if (!mv::SeedVcEngine::is_installed(seed_dir)) {
+        std::lock_guard<std::mutex> lock(g_app->mu);
+        g_app->status_text = "Seed-VC v2 не скачан";
+        g_app->loading_models.store(false);
+        PostMessageW(g_app->hwnd, WM_PUSH_STATE, 0, 0);
+        return;
+    }
+
+    auto backend = g_app->cfg.backend;
+    int gpu_idx = g_app->cfg.gpu_adapter_index;
+    std::string ref_wav = resolve_seed_ref_path(g_app->cfg.active_voice_id);
+    float ref_sec = g_app->cfg.voice.seed_ref_sec;
+
+    {
+        std::lock_guard<std::mutex> lock(g_app->mu);
+        g_app->error_text.clear();
+        g_app->status_text = reload_models ? "Загрузка Seed-VC v2 (DiT)..." : "Обновление эталона Seed-VC...";
+    }
+    PostMessageW(g_app->hwnd, WM_PUSH_STATE, 0, 0);
+
+    g_app->load_thread = std::thread([seed_dir, reload_models, backend, gpu_idx, ref_wav, ref_sec]() {
+        std::string err;
+        if (!g_app->pipeline.runtime().is_ready() && !g_app->pipeline.init_runtime(err)) {
+            std::lock_guard<std::mutex> lock(g_app->mu);
+            g_app->error_text = err; g_app->status_text = "Ошибка ONNX Runtime";
+            g_app->loading_models.store(false);
+            PostMessageW(g_app->hwnd, WM_PUSH_STATE, 0, 0);
+            return;
+        }
+        if ((reload_models || !g_app->pipeline.has_seed_vc()) &&
+            !g_app->pipeline.load_seed_vc(seed_dir, backend, gpu_idx, err)) {
+            std::lock_guard<std::mutex> lock(g_app->mu);
+            g_app->error_text = err; g_app->status_text = "Ошибка загрузки Seed-VC v2";
+            g_app->loading_models.store(false);
+            PostMessageW(g_app->hwnd, WM_PUSH_STATE, 0, 0);
+            return;
+        }
+        if (!ref_wav.empty() && !g_app->pipeline.load_seed_reference(ref_wav, ref_sec, err)) {
+            std::lock_guard<std::mutex> lock(g_app->mu);
+            g_app->error_text = err; g_app->status_text = "Ошибка эталона Seed-VC";
+            g_app->loading_models.store(false);
+            PostMessageW(g_app->hwnd, WM_PUSH_STATE, 0, 0);
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_app->mu);
+            g_app->status_text = "Seed-VC v2 • " + g_app->pipeline.seed_backend_desc();
+        }
+        g_app->loading_models.store(false);
+        PostMessageW(g_app->hwnd, WM_PUSH_STATE, 0, 0);
+    });
+}
+
 static void push_state_json() {
     if (!g_app || !g_app->webview.is_ready()) return;
     json j_voices = json::array();
@@ -176,6 +274,7 @@ static void push_state_json() {
     }
     json j_remote = json::array();
     json j_upd;
+    json j_seed_dl;
     std::string st, err, wi, wo, ws, rs, dl_vid, dl_msg;
     double dl_pct = 0.0, dl_mbps = 0.0;
     {
@@ -190,6 +289,12 @@ static void push_state_json() {
         dl_pct = g_app->dl_pct;
         dl_mbps = g_app->dl_mbps;
         dl_msg = g_app->dl_msg;
+        j_seed_dl = {
+            {"active", g_app->seed_dl_active},
+            {"pct", g_app->seed_dl_pct},
+            {"mbps", g_app->seed_dl_mbps},
+            {"msg", g_app->seed_dl_msg}
+        };
         j_upd = {
             {"checking", g_app->update_checking},
             {"available", g_app->update_available},
@@ -236,6 +341,7 @@ static void push_state_json() {
             {"appVersion", mv::kAppVersion},
             {"githubRepo", mv::kGithubRepo},
             {"voice", {
+                {"engine", static_cast<int>(v.engine)},
                 {"pitch_semitones", v.pitch_semitones},
                 {"formant_shift", v.formant_shift},
                 {"index_rate", v.index_rate},
@@ -244,6 +350,11 @@ static void push_state_json() {
                 {"f0_filter_radius", v.f0_filter_radius},
                 {"warm_mic_filter", v.warm_mic_filter},
                 {"pitch_method", static_cast<int>(v.pitch_method)},
+                {"seed_steps", v.seed_steps},
+                {"seed_cfg_sim", v.seed_cfg_sim},
+                {"seed_cfg_intel", v.seed_cfg_intel},
+                {"seed_ref_sec", v.seed_ref_sec},
+                {"seed_custom_ref_wav", v.seed_custom_ref_wav},
                 {"chunk_ms", v.chunk_ms},
                 {"context_ms", v.context_ms},
                 {"crossfade_ms", v.crossfade_ms},
@@ -261,6 +372,11 @@ static void push_state_json() {
                 {"limiter", v.limiter},
                 {"dry_wet", v.dry_wet},
             }},
+            {"seedInstalled", mv::SeedVcEngine::is_installed(g_app->exe_dir + "\\models\\seed_vc")},
+            {"seedLoaded", g_app->pipeline.seed_vc_ready()},
+            {"seedBackend", g_app->pipeline.seed_backend_desc()},
+            {"seedRefName", seed_ref_display_name()},
+            {"seedDlState", j_seed_dl},
             {"voices", j_voices},
             {"remoteVoices", j_remote},
             {"updateInfo", j_upd},
@@ -483,7 +599,12 @@ static void handle_js_message(const std::string& raw_json) {
             g_app->cfg.active_voice_id = id;
             apply_auto_pitch_for_voice(id);
             mv::save_app_config(g_app->config_path, g_app->cfg);
-            start_model_load(id, false);
+            if (g_app->cfg.voice.engine == mv::VoiceEngine::SeedVcV2) {
+                g_app->cfg.voice.seed_custom_ref_wav.clear();
+                start_seed_vc_load(false);
+            } else {
+                start_model_load(id, false);
+            }
         }
         return;
     }
@@ -519,9 +640,12 @@ static void handle_js_message(const std::string& raw_json) {
     if (type == "update_voice_settings" && j.contains("voice") && j["voice"].is_object()) {
         const auto& vj = j["voice"];
         auto& v = g_app->cfg.voice;
+        const mv::VoiceEngine prev_engine = v.engine;
+        const float prev_ref_sec = v.seed_ref_sec;
         auto gf = [&](const char* k, float def) { return vj.contains(k) && vj[k].is_number() ? vj[k].get<float>() : def; };
         auto gi = [&](const char* k, int def) { return vj.contains(k) && vj[k].is_number() ? vj[k].get<int>() : def; };
         auto gb = [&](const char* k, bool def) { return vj.contains(k) && vj[k].is_boolean() ? vj[k].get<bool>() : def; };
+        v.engine = static_cast<mv::VoiceEngine>(std::clamp(gi("engine", static_cast<int>(v.engine)), 0, 1));
         v.pitch_semitones = std::clamp(gf("pitch_semitones", v.pitch_semitones), -12.0f, 24.0f);
         v.formant_shift = std::clamp(gf("formant_shift", v.formant_shift), -3.0f, 3.0f);
         v.index_rate = std::clamp(gf("index_rate", v.index_rate), 0.0f, 1.0f);
@@ -530,8 +654,15 @@ static void handle_js_message(const std::string& raw_json) {
         v.f0_filter_radius = std::clamp(gi("f0_filter_radius", v.f0_filter_radius), 0, 7);
         v.warm_mic_filter = gb("warm_mic_filter", v.warm_mic_filter);
         v.pitch_method = static_cast<mv::PitchMethod>(std::clamp(gi("pitch_method", 0), 0, 2));
+        v.seed_steps = std::clamp(gi("seed_steps", v.seed_steps), 2, 30);
+        v.seed_cfg_sim = std::clamp(gf("seed_cfg_sim", v.seed_cfg_sim), 0.0f, 1.5f);
+        v.seed_cfg_intel = std::clamp(gf("seed_cfg_intel", v.seed_cfg_intel), 0.0f, 1.5f);
+        v.seed_ref_sec = std::clamp(gf("seed_ref_sec", v.seed_ref_sec), 2.0f, 15.0f);
+        if (vj.contains("seed_custom_ref_wav") && vj["seed_custom_ref_wav"].is_string()) {
+            v.seed_custom_ref_wav = vj["seed_custom_ref_wav"].get<std::string>();
+        }
         v.chunk_ms = std::clamp(gi("chunk_ms", v.chunk_ms), 160, 480);
-        v.context_ms = std::clamp(gi("context_ms", v.context_ms), 320, 1200);
+        v.context_ms = std::clamp(gi("context_ms", v.context_ms), 320, 1600);
         v.crossfade_ms = std::clamp(gi("crossfade_ms", v.crossfade_ms), 20, 60);
         v.gtcrn_enabled = gb("gtcrn_enabled", v.gtcrn_enabled);
         v.gtcrn_strength = std::clamp(gf("gtcrn_strength", v.gtcrn_strength), 0.0f, 1.0f);
@@ -547,6 +678,22 @@ static void handle_js_message(const std::string& raw_json) {
         v.limiter = gb("limiter", v.limiter);
         v.dry_wet = std::clamp(gf("dry_wet", v.dry_wet), 0.0f, 1.0f);
         g_app->audio.update_settings(v, g_app->cfg.conversion_enabled, g_app->cfg.monitor_enabled, g_app->cfg.monitor_volume);
+        if (v.engine != prev_engine) {
+            mv::save_app_config(g_app->config_path, g_app->cfg);
+            if (v.engine == mv::VoiceEngine::SeedVcV2 && !g_app->pipeline.seed_vc_ready()) {
+                start_seed_vc_load(true);
+            } else if (v.engine == mv::VoiceEngine::RvcV2 && !g_app->pipeline.is_rvc_ready()) {
+                start_model_load(g_app->cfg.active_voice_id, false);
+            } else {
+                std::lock_guard<std::mutex> lock(g_app->mu);
+                g_app->status_text = (v.engine == mv::VoiceEngine::SeedVcV2)
+                    ? ("Seed-VC v2 • " + g_app->pipeline.seed_backend_desc())
+                    : (g_app->pipeline.active_backend() + (g_app->pipeline.has_gtcrn() ? " • GTCRN" : ""));
+            }
+            push_state_json();
+        } else if (v.engine == mv::VoiceEngine::SeedVcV2 && std::fabs(v.seed_ref_sec - prev_ref_sec) > 0.1f && g_app->pipeline.has_seed_vc()) {
+            start_seed_vc_load(false);
+        }
         return;
     }
     if (type == "update_audio_devices") {
@@ -705,6 +852,125 @@ static void handle_js_message(const std::string& raw_json) {
     if (type == "open_github") {
         std::wstring url = L"https://github.com/" + mv::wide_from_utf8(mv::kGithubRepo);
         ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        return;
+    }
+    if (type == "pick_seed_ref") {
+        std::string p = pick_file(g_app->hwnd, false, L"WAV Audio (*.wav)\0*.wav\0", L"wav");
+        if (!p.empty()) {
+            g_app->cfg.voice.seed_custom_ref_wav = p;
+            mv::save_app_config(g_app->config_path, g_app->cfg);
+            if (g_app->pipeline.has_seed_vc()) start_seed_vc_load(false);
+            push_state_json();
+        }
+        return;
+    }
+    if (type == "clear_seed_ref") {
+        g_app->cfg.voice.seed_custom_ref_wav.clear();
+        mv::save_app_config(g_app->config_path, g_app->cfg);
+        if (g_app->pipeline.has_seed_vc()) start_seed_vc_load(false);
+        push_state_json();
+        return;
+    }
+    if (type == "cancel_seed_dl") {
+        g_app->cancel_dl.store(true);
+        return;
+    }
+    if (type == "delete_seed_vc") {
+        if (g_app->net_busy.load()) return;
+        g_app->pipeline.unload_seed_vc();
+        std::error_code ec;
+        fs::remove_all(fs::path(mv::wide_from_utf8(g_app->exe_dir + "\\models\\seed_vc")), ec);
+        if (g_app->cfg.voice.engine == mv::VoiceEngine::SeedVcV2) {
+            g_app->cfg.voice.engine = mv::VoiceEngine::RvcV2;
+            mv::save_app_config(g_app->config_path, g_app->cfg);
+        }
+        push_state_json();
+        return;
+    }
+    if (type == "download_seed_vc") {
+        if (g_app->net_busy.exchange(true)) return;
+        if (g_app->net_thread.joinable()) g_app->net_thread.join();
+        g_app->cancel_dl.store(false);
+        {
+            std::lock_guard<std::mutex> lock(g_app->mu);
+            g_app->seed_dl_active = true;
+            g_app->seed_dl_pct = 0.0;
+            g_app->seed_dl_mbps = 0.0;
+            g_app->seed_dl_msg = "Подготовка загрузки Seed-VC v2 (904 МБ)...";
+        }
+        push_state_json();
+        std::string seed_dir = g_app->exe_dir + "\\models\\seed_vc";
+        g_app->net_thread = std::thread([seed_dir]() {
+            std::error_code ec;
+            fs::path root(mv::wide_from_utf8(seed_dir));
+            fs::create_directories(root, ec);
+
+            const auto& files = mv::SeedVcEngine::required_files();
+            const uint64_t total_all = mv::SeedVcEngine::total_download_bytes();
+            uint64_t done_prev = 0;
+            std::string err;
+            bool ok = true;
+
+            for (size_t i = 0; i < files.size() && ok; ++i) {
+                const auto& spec = files[i];
+                fs::path dst = root / mv::wide_from_utf8(spec.filename);
+                if (fs::exists(dst, ec) && fs::file_size(dst, ec) == spec.size) {
+                    std::string hex;
+                    if (mv::compute_file_sha256(dst.wstring(), hex, err) && hex == spec.sha256) {
+                        done_prev += spec.size;
+                        continue;
+                    }
+                }
+                {
+                    std::lock_guard<std::mutex> lock(g_app->mu);
+                    g_app->seed_dl_msg = "Загрузка " + spec.filename + " (" + std::to_string(i + 1) + "/" + std::to_string(files.size()) + ")...";
+                }
+                PostMessageW(g_app->hwnd, WM_PUSH_STATE, 0, 0);
+
+                fs::path part = dst.wstring() + L".part";
+                ok = mv::http_download_file(spec.url, part.wstring(), [done_prev, total_all](uint64_t d, uint64_t, double bps) {
+                    if (!g_app) return;
+                    std::lock_guard<std::mutex> lock(g_app->mu);
+                    g_app->seed_dl_pct = (total_all > 0) ? (100.0 * static_cast<double>(done_prev + d) / static_cast<double>(total_all)) : 0.0;
+                    g_app->seed_dl_mbps = bps / (1024.0 * 1024.0);
+                    PostMessageW(g_app->hwnd, WM_PUSH_STATE, 0, 0);
+                }, &g_app->cancel_dl, err);
+                if (!ok) { fs::remove(part, ec); break; }
+
+                {
+                    std::lock_guard<std::mutex> lock(g_app->mu);
+                    g_app->seed_dl_msg = "Проверка SHA-256: " + spec.filename + "...";
+                }
+                PostMessageW(g_app->hwnd, WM_PUSH_STATE, 0, 0);
+
+                std::string hex;
+                if (!mv::compute_file_sha256(part.wstring(), hex, err) || hex != spec.sha256) {
+                    fs::remove(part, ec);
+                    err = "Контрольная сумма не совпала для " + spec.filename;
+                    ok = false;
+                    break;
+                }
+                fs::remove(dst, ec);
+                fs::rename(part, dst, ec);
+                done_prev += spec.size;
+            }
+
+            {
+                std::lock_guard<std::mutex> lock(g_app->mu);
+                g_app->seed_dl_active = false;
+                if (ok) {
+                    g_app->seed_dl_pct = 100.0;
+                    g_app->seed_dl_msg = "Seed-VC v2 установлен!";
+                } else {
+                    g_app->seed_dl_msg = "Ошибка: " + err;
+                }
+            }
+            g_app->net_busy.store(false);
+            PostMessageW(g_app->hwnd, WM_PUSH_STATE, 0, 0);
+            if (ok && g_app->cfg.voice.engine == mv::VoiceEngine::SeedVcV2) {
+                start_seed_vc_load(true);
+            }
+        });
         return;
     }
     if (type == "check_updates") {
@@ -1228,6 +1494,113 @@ static int run_self_test_stream(
     return 0;
 }
 
+static int run_self_test_seedvc(
+    const std::string& exe_dir,
+    const std::string& in_wav,
+    const std::string& out_wav,
+    const std::string& ref_wav_arg,
+    int steps,
+    bool stream_mode,
+    mv::ComputeBackend backend
+) {
+    FILE* lf = fopen((exe_dir + "\\self_test.log").c_str(), "w");
+    auto logf = [&](const char* fmt, ...) {
+        va_list ap;
+        va_start(ap, fmt); vprintf(fmt, ap); fflush(stdout); va_end(ap);
+        if (lf) { va_start(ap, fmt); vfprintf(lf, fmt, ap); fflush(lf); va_end(ap); }
+    };
+
+    const char* bname = (backend == mv::ComputeBackend::Cpu) ? "CPU" : (backend == mv::ComputeBackend::DirectML ? "DirectML" : "Auto");
+    const std::string seed_dir = exe_dir + "\\models\\seed_vc";
+    const std::string ref_wav = ref_wav_arg.empty() ? (exe_dir + "\\seed_refs\\03_polina_tender.wav") : ref_wav_arg;
+    logf("[self-test-seedvc] 6m changer v%s backend=%s steps=%d mode=%s ref=%s\n",
+         mv::kAppVersion, bname, steps, stream_mode ? "stream" : "offline", ref_wav.c_str());
+
+    mv::VcPipeline pipe;
+    std::string err;
+    if (!pipe.init_runtime(err)) { logf("[FAIL] init_runtime: %s\n", err.c_str()); if (lf) fclose(lf); return 1; }
+    auto t0 = std::chrono::steady_clock::now();
+    if (!pipe.load_seed_vc(seed_dir, backend, -1, err)) { logf("[FAIL] load_seed_vc: %s\n", err.c_str()); if (lf) fclose(lf); return 2; }
+    if (!pipe.load_seed_reference(ref_wav, 4.0f, err)) { logf("[FAIL] load_seed_reference: %s\n", err.c_str()); if (lf) fclose(lf); return 3; }
+    float load_ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    logf("[ok] Seed-VC loaded in %.0f ms | backend=%s\n", load_ms, pipe.seed_backend_desc().c_str());
+
+    mv::VoiceSettings s;
+    s.engine = mv::VoiceEngine::SeedVcV2;
+    s.seed_steps = steps;
+    s.seed_cfg_intel = 0.70f;
+    s.seed_cfg_sim = 0.70f;
+    s.seed_ref_sec = 4.0f;
+    s.gtcrn_enabled = false;
+    s.warm_mic_filter = false;
+    s.eq_low_db = 0.0f; s.eq_mid_db = 0.0f; s.eq_air_db = 0.0f;
+    s.deesser = 0.0f; s.compressor = 0.0f;
+
+    if (!stream_mode) {
+        float ms = 0.0f;
+        if (!pipe.convert_wav_file(in_wav, out_wav, s, ms, err)) {
+            logf("[FAIL] convert_wav_file: %s\n", err.c_str()); if (lf) fclose(lf); return 4;
+        }
+        mv::StageTimings tm = pipe.last_timings();
+        logf("[ok] offline done in %.1f ms (content=%.1f reg=%.1f cfm=%.1f voc=%.1f) -> %s\n",
+             ms, tm.cv_ms, tm.idx_ms, tm.f0_ms, tm.gen_ms, out_wav.c_str());
+    } else {
+        std::vector<float> in_raw;
+        int in_sr = 0;
+        if (!mv::read_wav_mono(in_wav, in_raw, in_sr, err)) {
+            logf("[FAIL] read_wav_mono: %s\n", err.c_str()); if (lf) fclose(lf); return 5;
+        }
+        std::vector<float> in_48k;
+        mv::resample_linear_cubic(in_raw.data(), in_raw.size(), in_sr, 48000, in_48k);
+        s.chunk_ms = 360;
+        s.context_ms = 640;
+        s.crossfade_ms = 40;
+        const size_t chunk_len_48k = static_cast<size_t>(s.chunk_ms) * 48;
+        const size_t chunk_len_16k = chunk_len_48k / 3;
+        const size_t ctx_keep_16k = static_cast<size_t>(s.context_ms) * 16;
+        constexpr size_t kRightPad16k = 16000 * 60 / 1000;
+        const size_t total_16k = ctx_keep_16k + chunk_len_16k + kRightPad16k;
+        in_48k.resize(in_48k.size() + chunk_len_48k + kRightPad16k * 3, 0.0f);
+
+        pipe.reset_stream();
+        std::vector<float> ctx_16k(total_16k, 0.0f);
+        std::vector<float> chunk_48k, chunk_16k, chunk_out_48k, full_out;
+        int n_chunks = 0, n_active = 0;
+        float sum_inf = 0.0f;
+        for (size_t pos = 0; pos < in_48k.size(); pos += chunk_len_48k) {
+            chunk_48k.assign(chunk_len_48k, 0.0f);
+            size_t take = std::min(chunk_len_48k, in_48k.size() - pos);
+            std::memcpy(chunk_48k.data(), in_48k.data() + pos, take * sizeof(float));
+            mv::resample_linear_cubic(chunk_48k.data(), chunk_len_48k, 48000, 16000, chunk_16k);
+            size_t shift = std::min(chunk_16k.size(), ctx_16k.size());
+            std::memmove(ctx_16k.data(), ctx_16k.data() + shift, (ctx_16k.size() - shift) * sizeof(float));
+            std::memcpy(ctx_16k.data() + (ctx_16k.size() - shift), chunk_16k.data(), shift * sizeof(float));
+            chunk_out_48k.assign(chunk_len_48k, 0.0f);
+            float inf_ms = 0.0f; bool skipped = false;
+            if (!pipe.process_chunk_16k(ctx_16k.data(), ctx_16k.size(), chunk_len_48k, kRightPad16k, s, chunk_out_48k.data(), inf_ms, skipped, err)) {
+                logf("[FAIL] stream chunk %d: %s\n", n_chunks, err.c_str()); if (lf) fclose(lf); return 6;
+            }
+            if (!skipped) {
+                mv::StageTimings tm = pipe.last_timings();
+                sum_inf += inf_ms; ++n_active;
+                logf("  [chunk %2d] inf=%.1f ms (content=%.1f reg=%.1f cfm=%.1f voc=%.1f)\n",
+                     n_chunks, inf_ms, tm.cv_ms, tm.idx_ms, tm.f0_ms, tm.gen_ms);
+            } else {
+                logf("  [chunk %2d] silence skipped\n", n_chunks);
+            }
+            full_out.insert(full_out.end(), chunk_out_48k.begin(), chunk_out_48k.end());
+            ++n_chunks;
+        }
+        if (!mv::write_wav_mono_16(out_wav, full_out.data(), full_out.size(), 48000, err)) {
+            logf("[FAIL] write_wav_mono_16: %s\n", err.c_str()); if (lf) fclose(lf); return 7;
+        }
+        if (n_active > 0) logf("[summary] stream chunks=%d active=%d avg_inf=%.1f ms -> %s\n", n_chunks, n_active, sum_inf / n_active, out_wav.c_str());
+    }
+    logf("[PASS] self-test-seedvc completed cleanly.\n");
+    if (lf) fclose(lf);
+    return 0;
+}
+
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -1244,6 +1617,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     bool smoke_ui = false;
     bool do_self_test = false;
     bool do_self_test_stream = false;
+    bool do_self_test_seedvc = false;
+    bool seed_stream_mode = false;
+    bool preview_seedvc = false;
+    int st_steps = 12;
     float st_pitch = 12.0f;
     std::string st_in, st_out_dir, st_voice_id;
     std::string screenshot_path;
@@ -1251,6 +1628,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
         if (args[i] == "--cpu") force_cpu = true;
         else if (args[i] == "--dml") force_dml = true;
         else if (args[i] == "--smoke-ui") smoke_ui = true;
+        else if (args[i] == "--stream") seed_stream_mode = true;
+        else if (args[i] == "--preview-seedvc") preview_seedvc = true;
+        else if (args[i] == "--steps" && i + 1 < args.size()) st_steps = std::atoi(args[++i].c_str());
         else if (args[i] == "--screenshot" && i + 1 < args.size()) screenshot_path = args[++i];
         else if (args[i] == "--pitch" && i + 1 < args.size()) st_pitch = static_cast<float>(std::atof(args[++i].c_str()));
         else if (args[i] == "--self-test" && i + 2 < args.size()) {
@@ -1259,6 +1639,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
             st_out_dir = args[++i];
         } else if (args[i] == "--self-test-stream" && i + 2 < args.size()) {
             do_self_test_stream = true;
+            st_in = args[++i];
+            st_out_dir = args[++i];
+            if (i + 1 < args.size() && !args[i + 1].empty() && args[i + 1][0] != '-') {
+                st_voice_id = args[++i];
+            }
+        } else if (args[i] == "--self-test-seedvc" && i + 2 < args.size()) {
+            do_self_test_seedvc = true;
             st_in = args[++i];
             st_out_dir = args[++i];
             if (i + 1 < args.size() && !args[i + 1].empty() && args[i + 1][0] != '-') {
@@ -1280,6 +1667,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
         CoUninitialize();
         return rc;
     }
+    if (do_self_test_seedvc) {
+        attach_console_for_cli();
+        mv::ComputeBackend b = force_cpu ? mv::ComputeBackend::Cpu : (force_dml ? mv::ComputeBackend::DirectML : mv::ComputeBackend::Auto);
+        int rc = run_self_test_seedvc(exe_dir, st_in, st_out_dir, st_voice_id, st_steps, seed_stream_mode, b);
+        CoUninitialize();
+        return rc;
+    }
 
     AppState app;
     g_app = &app;
@@ -1295,7 +1689,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     mv::load_app_config(app.config_path, app.cfg);
     if (!screenshot_path.empty()) {
         app.cfg.compact_mode = false;
-        app.status_text = "Auto • FCPE • GTCRN";
+        if (preview_seedvc) {
+            app.cfg.voice.engine = mv::VoiceEngine::SeedVcV2;
+            app.status_text = "Seed-VC v2 • DiT • Студийный";
+        } else {
+            app.status_text = "Auto • FCPE • GTCRN";
+        }
     }
     app.voices = mv::scan_voices(app.voices_dir);
     app.presets = mv::scan_presets(app.presets_dir);
@@ -1363,7 +1762,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
                 } else if (app.smoke_ui) {
                     SetTimer(app.hwnd, TIMER_SCREENSHOT, 500, nullptr);
                 } else {
-                    start_model_load(app.cfg.active_voice_id, true);
+                    if (app.cfg.voice.engine == mv::VoiceEngine::SeedVcV2 &&
+                        mv::SeedVcEngine::is_installed(app.exe_dir + "\\models\\seed_vc")) {
+                        start_seed_vc_load(true);
+                    } else {
+                        start_model_load(app.cfg.active_voice_id, true);
+                    }
                 }
             },
             wv_err)) {

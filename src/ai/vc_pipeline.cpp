@@ -127,6 +127,59 @@ bool VcPipeline::load_voice(const VoiceProfile& profile, ComputeBackend backend,
     return true;
 }
 
+bool VcPipeline::load_seed_vc(const std::string& seed_dir, ComputeBackend backend, int gpu_index, std::string& err_out) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    seed_ready_.store(false);
+    if (!ort_.is_ready() && !ort_.initialize(err_out)) return false;
+    const bool use_dml = resolve_use_dml(ort_, backend);
+    std::string used_desc;
+    if (!seed_vc_.load_models(ort_, seed_dir, use_dml, gpu_index, used_desc, err_out)) {
+        return false;
+    }
+    sola_prev_tail_.clear();
+    sola_initialized_ = false;
+    sola_acc_offset_ = 0;
+    vad_hold_chunks_ = 0;
+    was_silent_ = true;
+    seed_ready_.store(seed_vc_.is_ready());
+    return true;
+}
+
+bool VcPipeline::load_seed_reference(const std::string& wav_path, float max_sec, std::string& err_out) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!seed_vc_.load_reference_wav(wav_path, max_sec, err_out)) {
+        seed_ready_.store(seed_vc_.is_ready());
+        return false;
+    }
+    seed_ready_.store(seed_vc_.is_ready());
+    return true;
+}
+
+void VcPipeline::unload_seed_vc() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    seed_ready_.store(false);
+    seed_vc_.unload();
+}
+
+bool VcPipeline::has_seed_vc() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return seed_vc_.is_models_loaded();
+}
+
+bool VcPipeline::seed_vc_ready() const {
+    return seed_ready_.load();
+}
+
+std::string VcPipeline::seed_backend_desc() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return seed_vc_.backend_desc();
+}
+
+std::string VcPipeline::seed_active_ref() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return seed_vc_.active_ref_path();
+}
+
 bool VcPipeline::denoise_16k_stream(const float* in_16k, size_t n_samples, float strength, std::vector<float>& out_16k, float& gtcrn_ms_out, std::string& err_out) {
     auto t0 = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> lock(gtcrn_mutex_);
@@ -588,7 +641,8 @@ bool VcPipeline::process_chunk_16k(
     silence_skipped_out = false;
 
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!ready_.load()) {
+    const bool use_seed = (settings.engine == VoiceEngine::SeedVcV2);
+    if (use_seed ? !seed_ready_.load() : !ready_.load()) {
         std::memset(out_chunk_48k, 0, chunk_len_48k * sizeof(float));
         return false;
     }
@@ -643,32 +697,51 @@ bool VcPipeline::process_chunk_16k(
 
     auto t0 = std::chrono::steady_clock::now();
 
-    // Compute exact skip_head with 120 ms left margin so Flow + HiFi-GAN GeneratorNSF never place
-    // zero-padding artifacts on the SOLA seam.
-    const int total_frames_100 = static_cast<int>(ctx_total_16k / 160);
-    const int chunk_ms_aligned = ((std::clamp(settings.chunk_ms, 160, 480) + 10) / 20) * 20;
-    const int need_ms = chunk_ms_aligned + std::clamp(settings.crossfade_ms, 20, 60) + 24 + static_cast<int>(right_pad_16k / 16) + 120;
-    const int need_frames_100 = (need_ms + 9) / 10 + 4;
-    const int skip_head = std::max(0, total_frames_100 - need_frames_100);
-
     std::vector<float> out_model_sr;
+    int model_sr = voice_.sample_rate();
     StageTimings tm{};
-    if (!run_rvc_block(ctx_16k, ctx_total_16k, skip_head, settings, out_model_sr, tm, err_out)) {
-        std::memset(out_chunk_48k, 0, chunk_len_48k * sizeof(float));
-        return false;
+
+    if (use_seed) {
+        SeedVcTimings stm{};
+        if (!seed_vc_.convert_block_16k(
+                ctx_16k, ctx_total_16k,
+                settings.seed_steps, settings.seed_cfg_intel, settings.seed_cfg_sim,
+                out_model_sr, stm, err_out
+            )) {
+            std::memset(out_chunk_48k, 0, chunk_len_48k * sizeof(float));
+            return false;
+        }
+        model_sr = SeedVcEngine::kSampleRate;
+        tm.cv_ms = stm.content_ms;
+        tm.idx_ms = stm.reg_ms;
+        tm.f0_ms = stm.cfm_ms;
+        tm.gen_ms = stm.vocoder_ms;
+    } else {
+        // Compute exact skip_head with 120 ms left margin so Flow + HiFi-GAN GeneratorNSF never place
+        // zero-padding artifacts on the SOLA seam.
+        const int total_frames_100 = static_cast<int>(ctx_total_16k / 160);
+        const int chunk_ms_aligned = ((std::clamp(settings.chunk_ms, 160, 480) + 10) / 20) * 20;
+        const int need_ms = chunk_ms_aligned + std::clamp(settings.crossfade_ms, 20, 60) + 24 + static_cast<int>(right_pad_16k / 16) + 120;
+        const int need_frames_100 = (need_ms + 9) / 10 + 4;
+        const int skip_head = std::max(0, total_frames_100 - need_frames_100);
+
+        if (!run_rvc_block(ctx_16k, ctx_total_16k, skip_head, settings, out_model_sr, tm, err_out)) {
+            std::memset(out_chunk_48k, 0, chunk_len_48k * sizeof(float));
+            return false;
+        }
     }
     last_timings_ = tm;
 
-    // Trim right_pad to discard ConvTranspose1d right-edge artifacts
+    // Trim right_pad to discard right-edge vocoder artifacts
     if (right_pad_16k > 0) {
-        size_t trim = right_pad_16k * static_cast<size_t>(voice_.sample_rate()) / 16000;
+        size_t trim = right_pad_16k * static_cast<size_t>(model_sr) / 16000;
         if (out_model_sr.size() > trim + 400) {
             out_model_sr.resize(out_model_sr.size() - trim);
         }
     }
 
     std::vector<float> out_48k;
-    resample_linear_cubic(out_model_sr.data(), out_model_sr.size(), voice_.sample_rate(), 48000, out_48k);
+    resample_linear_cubic(out_model_sr.data(), out_model_sr.size(), model_sr, 48000, out_48k);
 
     size_t fade_len = static_cast<size_t>(std::clamp(settings.crossfade_ms, 16, 80)) * 48;
     apply_sola_crossfade(out_48k.data(), out_48k.size(), chunk_len_48k, fade_len, out_chunk_48k);
@@ -732,45 +805,62 @@ bool VcPipeline::convert_buffer(
     int target_sr = 40000;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (!ready_.load()) {
-            err_out = "Пайплайн не готов (модели не загружены)";
-            return false;
-        }
-        target_sr = voice_.sample_rate();
-
-        constexpr size_t kMaxSingle = 16000 * 8;
-        StageTimings tm{};
-        if (audio_16k.size() <= kMaxSingle) {
-            if (!run_rvc_block(audio_16k.data(), audio_16k.size(), 0, settings, out_samples, tm, err_out)) {
+        if (settings.engine == VoiceEngine::SeedVcV2) {
+            if (!seed_ready_.load()) {
+                err_out = "Seed-VC v2 не готов (скачайте модели и выберите эталон)";
                 return false;
             }
-            last_timings_ = tm;
+            target_sr = SeedVcEngine::kSampleRate;
+            SeedVcTimings stm{};
+            if (!seed_vc_.convert_block_16k(
+                    audio_16k.data(), audio_16k.size(),
+                    settings.seed_steps, settings.seed_cfg_intel, settings.seed_cfg_sim,
+                    out_samples, stm, err_out
+                )) {
+                return false;
+            }
+            last_timings_ = {stm.content_ms, stm.reg_ms, stm.cfm_ms, stm.vocoder_ms};
         } else {
-            const size_t chunk = 16000 * 4;
-            const size_t pad = 16000 / 2;
-            const size_t out_chunk = chunk * static_cast<size_t>(target_sr) / 16000;
-            const size_t fade = static_cast<size_t>(target_sr) / 25;
-            out_samples.clear();
+            if (!ready_.load()) {
+                err_out = "Пайплайн не готов (модели не загружены)";
+                return false;
+            }
+            target_sr = voice_.sample_rate();
 
-            for (size_t pos = 0; pos < audio_16k.size(); pos += chunk) {
-                size_t ws = (pos > pad) ? (pos - pad) : 0;
-                size_t we = std::min(audio_16k.size(), pos + chunk + pad);
-                int sh = static_cast<int>((pos - ws) / 160);
-                std::vector<float> blk;
-                if (!run_rvc_block(audio_16k.data() + ws, we - ws, sh, settings, blk, tm, err_out)) return false;
+            constexpr size_t kMaxSingle = 16000 * 8;
+            StageTimings tm{};
+            if (audio_16k.size() <= kMaxSingle) {
+                if (!run_rvc_block(audio_16k.data(), audio_16k.size(), 0, settings, out_samples, tm, err_out)) {
+                    return false;
+                }
                 last_timings_ = tm;
+            } else {
+                const size_t chunk = 16000 * 4;
+                const size_t pad = 16000 / 2;
+                const size_t out_chunk = chunk * static_cast<size_t>(target_sr) / 16000;
+                const size_t fade = static_cast<size_t>(target_sr) / 25;
+                out_samples.clear();
 
-                size_t core_len = std::min(out_chunk, (audio_16k.size() - pos) * static_cast<size_t>(target_sr) / 16000);
-                size_t avail = std::min(core_len, blk.size());
-                if (out_samples.empty() || out_samples.size() < fade) {
-                    out_samples.insert(out_samples.end(), blk.begin(), blk.begin() + avail);
-                } else {
-                    size_t base = out_samples.size() - fade;
-                    for (size_t i = 0; i < fade && i < avail; ++i) {
-                        float t = static_cast<float>(i) / static_cast<float>(std::max<size_t>(1, fade - 1));
-                        out_samples[base + i] = out_samples[base + i] * (1.0f - t) + blk[i] * t;
+                for (size_t pos = 0; pos < audio_16k.size(); pos += chunk) {
+                    size_t ws = (pos > pad) ? (pos - pad) : 0;
+                    size_t we = std::min(audio_16k.size(), pos + chunk + pad);
+                    int sh = static_cast<int>((pos - ws) / 160);
+                    std::vector<float> blk;
+                    if (!run_rvc_block(audio_16k.data() + ws, we - ws, sh, settings, blk, tm, err_out)) return false;
+                    last_timings_ = tm;
+
+                    size_t core_len = std::min(out_chunk, (audio_16k.size() - pos) * static_cast<size_t>(target_sr) / 16000);
+                    size_t avail = std::min(core_len, blk.size());
+                    if (out_samples.empty() || out_samples.size() < fade) {
+                        out_samples.insert(out_samples.end(), blk.begin(), blk.begin() + avail);
+                    } else {
+                        size_t base = out_samples.size() - fade;
+                        for (size_t i = 0; i < fade && i < avail; ++i) {
+                            float t = static_cast<float>(i) / static_cast<float>(std::max<size_t>(1, fade - 1));
+                            out_samples[base + i] = out_samples[base + i] * (1.0f - t) + blk[i] * t;
+                        }
+                        if (avail > fade) out_samples.insert(out_samples.end(), blk.begin() + fade, blk.begin() + avail);
                     }
-                    if (avail > fade) out_samples.insert(out_samples.end(), blk.begin() + fade, blk.begin() + avail);
                 }
             }
         }

@@ -26,17 +26,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 SETUP_EXE = ROOT / "installer" / "out" / "6mChanger_Setup.exe"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 TAG = f"v{VERSION}"
 REPO = "LoLuxe/6m_changer"
 
 CHANGELOG_RU = (
-    "6m changer v1.1.0 — чёткая дикция без съеденных букв и артефактов в реалтайме!\n"
-    "• Исправлен потоковый SOLA-кроссфейд: симметричный поиск ±6 мс с антидрейфом и без повторения хвостов\n"
-    "• Добавлен 120 мс запас слева для Flow/HiFi-GAN и 60 мс правый lookahead — убраны щелчки и мыло на стыках\n"
-    "• Точное выравнивание ContentVec (reflect pad 10 мс) ↔ FCPE и сетка чанков кратно 20 мс\n"
-    "• Пиковый 20 мс VAD с lookahead и расширенный hangover (~720 мс) — мягкие согласные (п/т/к/с/ш) больше не режутся\n"
-    "• Обновлены пресеты и дефолты: context=640 мс, rms_mix_rate=0.75 (пол 0.35), index_rate=0.42, protect=0.38"
+    "6m changer v1.2.0 — нативный студийный движок Seed-VC v2 (Flow-Matching DiT)!\n"
+    "• Добавлен второй движок прямо в C++20 (ONNX Runtime DirectML / CPU, без Python):\n"
+    "  Seed-VC v2 — заметно более живой «не-нейронный» тембр, дыхание и zero-shot клонирование по любому .wav\n"
+    "• Переключение RVC v2 (быстрый) ↔ Seed-VC v2 (студийный) в 1 клик прямо в шапке преобразователя\n"
+    "• Встроены 5 чистых студийных русских эталонов (dist/seed_refs, Apache-2.0) + загрузка своего .wav образца\n"
+    "• Скачивание моделей Seed-VC v2 (904 МБ, GPL-3.0) в 1 клик с HuggingFace CDN с проверкой SHA-256"
 )
 
 

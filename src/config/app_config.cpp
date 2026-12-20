@@ -37,6 +37,7 @@ std::string get_exe_dir() {
 
 static void voice_settings_to_json(const VoiceSettings& v, json& j) {
     j = json{
+        {"engine", static_cast<int>(v.engine)},
         {"pitch_semitones", v.pitch_semitones},
         {"formant_shift", v.formant_shift},
         {"index_rate", v.index_rate},
@@ -45,6 +46,11 @@ static void voice_settings_to_json(const VoiceSettings& v, json& j) {
         {"f0_filter_radius", v.f0_filter_radius},
         {"warm_mic_filter", v.warm_mic_filter},
         {"pitch_method", static_cast<int>(v.pitch_method)},
+        {"seed_steps", v.seed_steps},
+        {"seed_cfg_sim", v.seed_cfg_sim},
+        {"seed_cfg_intel", v.seed_cfg_intel},
+        {"seed_ref_sec", v.seed_ref_sec},
+        {"seed_custom_ref_wav", v.seed_custom_ref_wav},
         {"chunk_ms", v.chunk_ms},
         {"context_ms", v.context_ms},
         {"crossfade_ms", v.crossfade_ms},
@@ -69,6 +75,8 @@ static void json_to_voice_settings(const json& j, VoiceSettings& v) {
     auto get_i = [&](const char* k, int def) { return j.contains(k) && j[k].is_number() ? j[k].get<int>() : def; };
     auto get_b = [&](const char* k, bool def) { return j.contains(k) && j[k].is_boolean() ? j[k].get<bool>() : def; };
 
+    int eng = std::clamp(get_i("engine", static_cast<int>(v.engine)), 0, 1);
+    v.engine = static_cast<VoiceEngine>(eng);
     v.pitch_semitones = std::clamp(get_f("pitch_semitones", v.pitch_semitones), -12.0f, 24.0f);
     v.formant_shift = std::clamp(get_f("formant_shift", v.formant_shift), -3.0f, 3.0f);
     v.index_rate = std::clamp(get_f("index_rate", v.index_rate), 0.0f, 1.0f);
@@ -78,8 +86,15 @@ static void json_to_voice_settings(const json& j, VoiceSettings& v) {
     v.warm_mic_filter = get_b("warm_mic_filter", v.warm_mic_filter);
     int pm = std::clamp(get_i("pitch_method", 0), 0, 2);
     v.pitch_method = static_cast<PitchMethod>(pm);
+    v.seed_steps = std::clamp(get_i("seed_steps", v.seed_steps), 2, 30);
+    v.seed_cfg_sim = std::clamp(get_f("seed_cfg_sim", v.seed_cfg_sim), 0.0f, 1.5f);
+    v.seed_cfg_intel = std::clamp(get_f("seed_cfg_intel", v.seed_cfg_intel), 0.0f, 1.5f);
+    v.seed_ref_sec = std::clamp(get_f("seed_ref_sec", v.seed_ref_sec), 2.0f, 15.0f);
+    if (j.contains("seed_custom_ref_wav") && j["seed_custom_ref_wav"].is_string()) {
+        v.seed_custom_ref_wav = j["seed_custom_ref_wav"].get<std::string>();
+    }
     v.chunk_ms = std::clamp(get_i("chunk_ms", v.chunk_ms), 160, 480);
-    v.context_ms = std::clamp(get_i("context_ms", v.context_ms), 320, 1200);
+    v.context_ms = std::clamp(get_i("context_ms", v.context_ms), 320, 1600);
     v.crossfade_ms = std::clamp(get_i("crossfade_ms", v.crossfade_ms), 20, 60);
     v.gtcrn_enabled = get_b("gtcrn_enabled", v.gtcrn_enabled);
     v.gtcrn_strength = std::clamp(get_f("gtcrn_strength", v.gtcrn_strength), 0.0f, 1.0f);
